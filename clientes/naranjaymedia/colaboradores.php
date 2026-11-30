@@ -187,6 +187,24 @@ foreach ($vencidos as $vn) {
 $totalVencido = array_sum(array_column($vencidosPorMes, 'total'));
 usort($proximos, fn($a, $b) => $a['dias_restantes'] - $b['dias_restantes']);
 
+// Adelantos y cuotas con descuento automático: se descuentan en el próximo pago, así que la alerta muestra lo que de verdad falta
+$stDesc = $pdo->prepare("SELECT p.colaborador_id, SUM(c.monto) FROM colaborador_prestamo_cuotas c JOIN colaborador_prestamos p ON p.id = c.prestamo_id
+    WHERE p.cliente_id = ? AND p.estado = 'activo' AND p.descuento_auto = 1 AND c.estado = 'pendiente'
+      AND c.id = (SELECT c2.id FROM colaborador_prestamo_cuotas c2 WHERE c2.prestamo_id = p.id AND c2.estado = 'pendiente' ORDER BY c2.numero_cuota ASC LIMIT 1)
+    GROUP BY p.colaborador_id");
+$stDesc->execute([$cliente_id]);
+$descPend = array_map('floatval', $stDesc->fetchAll(PDO::FETCH_KEY_PAIR));
+foreach ([&$vencidos, &$proximos] as &$lista) {
+    foreach ($lista as &$fila) {
+        $d = min($descPend[(int)$fila['id']] ?? 0, (float)$fila['monto_neto']);   // se aplica al primer pago pendiente de cada colaborador
+        $fila['desc_adelanto'] = $d;
+        $fila['a_pagar'] = round((float)$fila['monto_neto'] - $d, 2);
+        if ($d > 0) $descPend[(int)$fila['id']] -= $d;
+    }
+    unset($fila);
+}
+unset($lista);
+
 /* ── Pagos de nómina realizados en el año (para el resumen) ─────────────────── */
 $anioPagos = (int)($_GET['anio_pagos'] ?? date('Y'));
 $stPag = $pdo->prepare("SELECT descripcion, monto, fecha, archivo_adjunto FROM gastos
@@ -1007,7 +1025,7 @@ $categorias = $stmtCats->fetchAll(PDO::FETCH_ASSOC);
                                 <td class="text-center fw-semibold text-nowrap">
                                     <?= date('d/m/Y', strtotime($vn['fecha_esperada'])) ?></td>
                                 <td class="text-center fw-bold text-danger"><?= $vn['dias_atraso'] ?> día(s)</td>
-                                <td class="text-end fw-bold">L <?= number_format($vn['monto_neto'], 2) ?></td>
+                                <td class="text-end fw-bold">L <?= number_format($vn['monto_neto'], 2) ?><?php if ($vn['desc_adelanto'] > 0): ?><div class="small fw-normal text-warning-emphasis" title="Adelanto o cuota con descuento automático: se descuenta al registrar este pago">− L <?= number_format($vn['desc_adelanto'], 2) ?> adelanto<br><strong class="text-<?= $vn['a_pagar'] <= 0 ? 'success' : 'body' ?>"><?= $vn['a_pagar'] <= 0 ? 'Cubierto: solo registrar' : 'Falta L ' . number_format($vn['a_pagar'], 2) ?></strong></div><?php endif; ?></td>
                                 <td class="text-center">
                                     <!-- Botón que abre el modal de pago directo con datos pre-llenados -->
                                     <button class="btn btn-sm btn-success btn-pagar-directo-alert" data-colab='<?= json_encode([
@@ -1066,7 +1084,7 @@ $categorias = $stmtCats->fetchAll(PDO::FETCH_ASSOC);
                                 <td class="text-center text-nowrap"><?= date('d/m/Y', strtotime($pn['fecha_esperada'])) ?></td>
                                 <td class="text-center fw-bold <?= $dr === 0 ? 'text-danger' : 'text-warning' ?>">
                                     <?= $dr === 0 ? '¡Hoy!' : $dr . ' día(s)' ?></td>
-                                <td class="text-end fw-bold">L <?= number_format($pn['monto_neto'], 2) ?></td>
+                                <td class="text-end fw-bold">L <?= number_format($pn['monto_neto'], 2) ?><?php if ($pn['desc_adelanto'] > 0): ?><div class="small fw-normal text-warning-emphasis" title="Adelanto o cuota con descuento automático: se descuenta al registrar este pago">− L <?= number_format($pn['desc_adelanto'], 2) ?> adelanto<br><strong class="text-<?= $pn['a_pagar'] <= 0 ? 'success' : 'body' ?>"><?= $pn['a_pagar'] <= 0 ? 'Cubierto: solo registrar' : 'Falta L ' . number_format($pn['a_pagar'], 2) ?></strong></div><?php endif; ?></td>
                                 <td class="text-center">
                                     <button class="btn btn-sm btn-outline-success btn-pagar-directo-alert" data-colab='<?= json_encode([
                                                                                                                             'id'            => $pn['id'],
