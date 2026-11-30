@@ -59,6 +59,12 @@ try {
         } elseif (isset($_GET['documento'])) {
             $st = $pdo->prepare("SELECT archivo FROM cobros_programados_documentos WHERE cobro_id = ? AND documento_id = ?");
             $st->execute([$cobro['id'], (int)$_GET['documento']]);
+        } elseif (isset($_GET['extra'])) {
+            $st = $pdo->prepare("SELECT archivo FROM cobros_programados_extras WHERE cobro_id = ? AND id = ?");
+            $st->execute([$cobro['id'], (int)$_GET['extra']]);
+            $nombreExtra = $pdo->prepare("SELECT nombre FROM cobros_programados_extras WHERE cobro_id = ? AND id = ?");
+            $nombreExtra->execute([$cobro['id'], (int)$_GET['extra']]);
+            $nombreExtra = (string)$nombreExtra->fetchColumn();
         } elseif (isset($_GET['anticipo'])) {
             $st = $pdo->prepare("SELECT archivo FROM cobros_programados_anticipos WHERE cobro_id = ? AND anticipo_id = ?");
             $st->execute([$cobro['id'], (int)$_GET['anticipo']]);
@@ -69,8 +75,15 @@ try {
         $archivo = (string)$st->fetchColumn();
         $ruta = cobroDir($cid, (int)$cobro['id']) . $archivo;
         if ($archivo === '' || !is_file($ruta)) throw new Exception("El PDF ya no está disponible.");
-        header('Content-Type: ' . ((string)(new finfo(FILEINFO_MIME_TYPE))->file($ruta) ?: 'application/pdf'));
-        header('Content-Disposition: inline; filename="' . $archivo . '"');
+        if (isset($nombreExtra)) {   // archivo extra: se abre en el navegador si es PDF o imagen; el resto (Excel, Word…) se descarga con su nombre
+            $mime = (string)(new finfo(FILEINFO_MIME_TYPE))->file($ruta);
+            $verEnNavegador = $mime === 'application/pdf' || in_array($mime, ['image/jpeg', 'image/png', 'image/webp'], true);
+            header('Content-Type: ' . ($verEnNavegador ? $mime : 'application/octet-stream'));
+            header('Content-Disposition: ' . ($verEnNavegador ? 'inline' : 'attachment') . '; filename="' . str_replace(['"', "\r", "\n"], '_', $nombreExtra) . '"');
+        } else {
+            header('Content-Type: ' . ((string)(new finfo(FILEINFO_MIME_TYPE))->file($ruta) ?: 'application/pdf'));
+            header('Content-Disposition: inline; filename="' . $archivo . '"');
+        }
         header('X-Content-Type-Options: nosniff');
         header('Content-Length: ' . filesize($ruta));
         readfile($ruta);
@@ -164,6 +177,7 @@ try {
     }
 
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') throw new Exception("Método no permitido.");
+    if (!$_POST && !$_FILES && (int)($_SERVER['CONTENT_LENGTH'] ?? 0) > 0) throw new Exception("Los archivos que adjuntaste pesan más de lo que permite el servidor. Sube menos archivos o más livianos.");
     $accion = $_POST['accion'] ?? '';
     $id = (int)($_POST['id'] ?? 0);
 
@@ -171,6 +185,7 @@ try {
         case 'crear':
             $modo = in_array($_POST['modo'] ?? '', ['programar', 'ahora', 'prueba'], true) ? $_POST['modo'] : 'programar';
             $datos = $_POST;
+            $datos['extras_archivos'] = cobroExtrasNormalizar($_FILES['extras'] ?? null);
             if ($modo === 'prueba') {
                 $datos['para'] = $_POST['para_prueba'] ?? '';
                 $datos['cc'] = '';
@@ -254,6 +269,14 @@ try {
                 $nums[] = $nombre;
                 $documentos[] = $nombre;
             }
+            // Archivos extra: los ya guardados en el correo (menos los que se quitan) y los nuevos (solo llega el nombre)
+            if (!empty($_POST['cobro_id']) && cobroExtrasTabla($pdo)) {
+                $quitar = array_map('intval', (array)($_POST['quitar_extras'] ?? []));
+                $st = $pdo->prepare("SELECT id, nombre FROM cobros_programados_extras WHERE cobro_id = ? ORDER BY id");
+                $st->execute([(int)$_POST['cobro_id']]);
+                foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $x) if (!in_array((int)$x['id'], $quitar, true)) $nums[] = $x['nombre'];
+            }
+            foreach ((array)($_POST['extras_nombres'] ?? []) as $n) if (trim((string)$n) !== '') $nums[] = mb_substr(basename((string)$n), 0, 150);
             $emp = $pdo->prepare("SELECT nombre, alias FROM clientes_saas WHERE id = ?");
             $emp->execute([$cid]);
             [$html] = cobroPlantilla(cobroLimpiarHtml((string)($_POST['mensaje_html'] ?? '')), $emp->fetch(PDO::FETCH_ASSOC) ?: [], correoConfig($pdo, $cid, 'facturacion') ?? [], $nums, false, $documentos, $tipo);
@@ -261,7 +284,7 @@ try {
             break;
 
         case 'editar':
-            cobroEditar($pdo, $cid, $id, $_POST);
+            cobroEditar($pdo, $cid, $id, $_POST + ['extras_archivos' => cobroExtrasNormalizar($_FILES['extras'] ?? null)]);
             echo json_encode(['success' => true, 'message' => 'Cobro actualizado.'], JSON_UNESCAPED_UNICODE);
             break;
 

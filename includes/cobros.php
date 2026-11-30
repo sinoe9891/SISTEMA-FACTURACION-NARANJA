@@ -219,7 +219,90 @@ function cobroAdjuntos(PDO $pdo, int $cid, int $cobroId): array
         $st->execute([$cobroId]);
         $out = array_merge($out, $st->fetchAll(PDO::FETCH_ASSOC));
     }
+    if (cobroExtrasTabla($pdo)) {
+        $st = $pdo->prepare("SELECT NULL AS factura_id, NULL AS recibo_id, x.id AS extra_id, x.archivo, x.nombre AS correlativo, x.nombre AS etiqueta FROM cobros_programados_extras x WHERE x.cobro_id = ? ORDER BY x.id");
+        $st->execute([$cobroId]);
+        $out = array_merge($out, $st->fetchAll(PDO::FETCH_ASSOC));
+    }
     return array_map(fn($a) => $a + ['existe' => is_file(cobroDir($cid, $cobroId) . $a['archivo'])], $out);
+}
+
+const COBRO_EXTRA_EXT = ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'csv', 'jpg', 'jpeg', 'png', 'webp'];
+const COBRO_EXTRA_MAX = 10 * 1024 * 1024;        // por archivo
+const COBRO_EXTRA_TOTAL = 15 * 1024 * 1024;      // suma de los archivos extra de un correo
+const COBRO_EXTRA_CANTIDAD = 8;
+
+function cobroExtrasTabla(PDO $pdo): bool
+{
+    static $ok = null;
+    if ($ok === null) {
+        try { $ok = (bool)$pdo->query("SHOW TABLES LIKE 'cobros_programados_extras'")->fetchColumn(); } catch (Throwable $e) { $ok = false; }
+    }
+    return $ok;
+}
+
+/** $_FILES['extras'] (varios archivos) → lista de archivos; los campos vacíos (sin elegir archivo) se descartan. */
+function cobroExtrasNormalizar(?array $f): array
+{
+    if (!$f || !isset($f['name'])) return [];
+    $out = [];
+    foreach ((array)$f['name'] as $i => $nombre) {
+        $err = (int)(((array)$f['error'])[$i] ?? UPLOAD_ERR_NO_FILE);
+        if ($err === UPLOAD_ERR_NO_FILE) continue;
+        $out[] = ['name' => (string)$nombre, 'tmp_name' => (string)((array)$f['tmp_name'])[$i], 'error' => $err, 'size' => (int)((array)$f['size'])[$i]];
+    }
+    return $out;
+}
+
+/** Valida un archivo extra (extensión permitida y contenido acorde) y devuelve [nombre limpio, extensión]. */
+function cobroExtraValidar(array $a): array
+{
+    $nombre = trim(preg_replace('#[\\\\/\x00-\x1f]+#', '_', basename((string)$a['name'])));
+    if ($a['error'] === UPLOAD_ERR_INI_SIZE || $a['error'] === UPLOAD_ERR_FORM_SIZE) throw new Exception("«$nombre» supera el tamaño que permite el servidor.");
+    if ($a['error'] !== UPLOAD_ERR_OK) throw new Exception("No se pudo subir «$nombre».");
+    if ($a['size'] <= 0) throw new Exception("«$nombre» está vacío.");
+    if ($a['size'] > COBRO_EXTRA_MAX) throw new Exception("«$nombre» pesa más de 10 MB.");
+    $ext = strtolower(pathinfo($nombre, PATHINFO_EXTENSION));
+    if (!in_array($ext, COBRO_EXTRA_EXT, true)) throw new Exception("«$nombre»: solo se adjuntan archivos " . implode(', ', COBRO_EXTRA_EXT) . '.');
+    if (!is_uploaded_file($a['tmp_name'])) throw new Exception("«$nombre» no se recibió bien; súbelo otra vez.");
+    $cab = (string)file_get_contents($a['tmp_name'], false, null, 0, 8);
+    $ok = match ($ext) {
+        'pdf' => str_starts_with($cab, '%PDF'),
+        'docx', 'xlsx' => str_starts_with($cab, 'PK'),
+        'doc', 'xls' => str_starts_with($cab, "\xD0\xCF\x11\xE0"),
+        'jpg', 'jpeg' => str_starts_with($cab, "\xFF\xD8"),
+        'png' => str_starts_with($cab, "\x89PNG"),
+        'webp' => str_starts_with($cab, 'RIFF'),
+        'csv' => !str_contains((string)file_get_contents($a['tmp_name'], false, null, 0, 4096), "\0"),
+        default => false,
+    };
+    if (!$ok) throw new Exception("«$nombre» no parece un archivo $ext válido.");
+    return [mb_substr($nombre, 0, 150), $ext];
+}
+
+/** Guarda los archivos extra en la carpeta del cobro. Devuelve las rutas creadas (para borrarlas si algo falla). */
+function cobroExtrasGuardar(PDO $pdo, int $cid, int $cobroId, array $archivos): array
+{
+    if (!$archivos) return [];
+    if (!cobroExtrasTabla($pdo)) throw new Exception("Falta instalar sql/migraciones/2026-11-29_cobros_archivos_extra.sql.");
+    $st = $pdo->prepare("SELECT COUNT(*), COALESCE(SUM(tamano), 0) FROM cobros_programados_extras WHERE cobro_id = ?");
+    $st->execute([$cobroId]);
+    [$n, $peso] = array_map('intval', $st->fetch(PDO::FETCH_NUM));
+    if ($n + count($archivos) > COBRO_EXTRA_CANTIDAD) throw new Exception("Máximo " . COBRO_EXTRA_CANTIDAD . " archivos extra por correo.");
+    $validos = [];
+    foreach ($archivos as $a) { [$nombre, $ext] = cobroExtraValidar($a); $validos[] = [$a, $nombre, $ext]; $peso += $a['size']; }
+    if ($peso > COBRO_EXTRA_TOTAL) throw new Exception("Los archivos extra suman más de 15 MB; el correo no llegaría. Reduce o quita alguno.");
+    $dir = cobroDir($cid, $cobroId);
+    if (!is_dir($dir) && !mkdir($dir, 0775, true) && !is_dir($dir)) throw new Exception("No se pudo preparar la carpeta de adjuntos.");
+    $ins = $pdo->prepare("INSERT INTO cobros_programados_extras (cobro_id, nombre, archivo, tamano) VALUES (?, ?, ?, ?)");
+    $rutas = [];
+    foreach ($validos as [$a, $nombre, $ext]) {
+        $archivo = 'extra_' . bin2hex(random_bytes(8)) . '.' . $ext;
+        if (!move_uploaded_file($a['tmp_name'], $dir . $archivo)) throw new Exception("No se pudo guardar «$nombre».");
+        $rutas[] = $dir . $archivo;
+        $ins->execute([$cobroId, $nombre, $archivo, $a['size']]);
+    }
+    return $rutas;
 }
 
 function cobroAvisoArchivo(int $planId): string
@@ -406,6 +489,8 @@ function cobroCrear(PDO $pdo, int $cid, int $uid, array $d, callable $renderPdf,
             $insD->execute([$id, $doc['id'], $doc['nombre'], $archivo]);
         }
     }
+    // Archivos extra subidos por quien arma el correo (reporte, hoja de Excel, Word…)
+    if (!empty($d['extras_archivos'])) cobroExtrasGuardar($pdo, $cid, $id, $d['extras_archivos']);
     // Pagos del plan que se recuerdan (para mostrar en el plan que ya se avisó)
     if ($planIds) {
         $insP = $pdo->prepare("INSERT INTO cobros_programados_plan (cobro_id, plan_id) VALUES (?, ?)");
@@ -502,8 +587,8 @@ function cobroEnviar(PDO $pdo, int $cid, int $cobroId, ?int $uid = null): void
     try {
         $adjuntos = $nums = $documentos = [];
         foreach (cobroAdjuntos($pdo, $cid, $cobroId) as $a) {
-            if (!$a['existe']) throw new Exception(!empty($a['documento_id']) ? "Falta el documento «{$a['etiqueta']}»." : "Falta el PDF de la {$a['etiqueta']}.");
-            $adjuntos[] = ['ruta' => cobroDir($cid, $cobroId) . $a['archivo'], 'nombre' => !empty($a['documento_id']) ? $a['etiqueta'] . '.' . pathinfo($a['archivo'], PATHINFO_EXTENSION) : $a['archivo']];
+            if (!$a['existe']) throw new Exception(!empty($a['extra_id']) ? "Falta el archivo «{$a['etiqueta']}»." : (!empty($a['documento_id']) ? "Falta el documento «{$a['etiqueta']}»." : "Falta el PDF de la {$a['etiqueta']}."));
+            $adjuntos[] = ['ruta' => cobroDir($cid, $cobroId) . $a['archivo'], 'nombre' => !empty($a['extra_id']) ? $a['etiqueta'] : (!empty($a['documento_id']) ? $a['etiqueta'] . '.' . pathinfo($a['archivo'], PATHINFO_EXTENSION) : $a['archivo'])];
             $nums[] = $a['etiqueta'];
             if (!empty($a['documento_id'])) $documentos[] = $a['etiqueta'];
         }
@@ -603,6 +688,18 @@ function cobroEditar(PDO $pdo, int $cid, int $id, array $d): void
                 }
             }
         }
+        // Archivos extra: quitar los marcados y agregar los nuevos
+        $quitar = array_values(array_unique(array_filter(array_map('intval', (array)($d['quitar_extras'] ?? [])))));
+        if ($quitar && cobroExtrasTabla($pdo)) {
+            $ph = implode(',', array_fill(0, count($quitar), '?'));
+            $st = $pdo->prepare("SELECT id, archivo FROM cobros_programados_extras WHERE cobro_id = ? AND id IN ($ph)");
+            $st->execute([$id, ...$quitar]);
+            foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $x) {
+                $pdo->prepare("DELETE FROM cobros_programados_extras WHERE id = ?")->execute([$x['id']]);
+                $retirados[] = cobroDir($cid, $id) . $x['archivo'];
+            }
+        }
+        if (!empty($d['extras_archivos'])) array_push($nuevos, ...cobroExtrasGuardar($pdo, $cid, $id, $d['extras_archivos']));
         if (!empty($d['actualizar_documentos'])) {
             $nombresDocumentos = array_column(array_filter(cobroAdjuntos($pdo, $cid, $id), fn($a) => !empty($a['documento_id'])), 'etiqueta');
             $mensaje = cobroMensajeDocumentos($mensaje, $nombresDocumentos, $c['tipo']);
@@ -669,6 +766,15 @@ function cobroDuplicar(PDO $pdo, int $cid, int $uid, int $id, string $para, stri
             $insD->execute([$nuevo, $a['documento_id'], $a['nombre'], $a['archivo']]);
         }
     }
+    if (cobroExtrasTabla($pdo)) {
+        $st = $pdo->prepare("SELECT nombre, archivo, tamano FROM cobros_programados_extras WHERE cobro_id = ?");
+        $st->execute([$id]);
+        $insX = $pdo->prepare("INSERT INTO cobros_programados_extras (cobro_id, nombre, archivo, tamano) VALUES (?, ?, ?, ?)");
+        foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $a) {
+            if (!copy(cobroDir($cid, $id) . $a['archivo'], $dir . $a['archivo'])) throw new Exception("Falta el archivo «{$a['nombre']}».");
+            $insX->execute([$nuevo, $a['nombre'], $a['archivo'], $a['tamano']]);
+        }
+    }
     return $nuevo;
 }
 
@@ -694,6 +800,7 @@ function cobrosEliminarLote(PDO $pdo, int $cid, array $ids): int
     if (cobrosExtrasDisponible($pdo)) array_push($tablas, 'cobros_programados_recibos', 'cobros_programados_plan');
     if (cobroAnticiposDisponible($pdo)) $tablas[] = 'cobros_programados_anticipos';
     if (cobroDocumentosDisponible($pdo)) $tablas[] = 'cobros_programados_documentos';
+    if (cobroExtrasTabla($pdo)) $tablas[] = 'cobros_programados_extras';
     $ph = implode(',', array_fill(0, count($ids), '?'));
     $pdo->beginTransaction();
     try {

@@ -173,6 +173,11 @@ require_once '../../includes/templates/header.php';
                     <label class="form-label mb-1"><i class="bi bi-paperclip"></i> Documentos de la empresa a adjuntar <span class="small fw-normal text-muted">(<a href="configuracion_documentos" target="_blank">administrar</a>)</span></label>
                     <div id="cDocs" class="d-flex flex-wrap gap-2"></div><div class="form-text">El correo mencionará automáticamente los documentos seleccionados en un párrafo de respaldo administrativo y tributario (excepto en envío de recibos). Puedes revisarlo en Vista previa.</div>
                 </div>
+                <div class="col-12">
+                    <label class="form-label mb-1"><i class="bi bi-file-earmark-arrow-up"></i> Archivos extra (opcional)</label>
+                    <input class="form-control" type="file" name="extras[]" id="cExtras" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.csv,.jpg,.jpeg,.png,.webp">
+                    <div class="form-text">Un reporte u otro archivo que quieras mandar junto con el correo: PDF, Word, Excel, CSV o imagen. Hasta 8 archivos, 10 MB cada uno y 15 MB en total. Solo viajan en este correo (no se guardan en Documentos de la empresa) y se ven en Vista previa.</div>
+                </div>
                 <div class="col-md-6"><label class="form-label">3. Para *</label><input class="form-control" name="para" id="cPara" placeholder="correo@cliente.com, otro@cliente.com" required><div class="form-text">Puedes agregar o cambiar destinatarios. Separa varios correos con coma; se guardan para este envío programado.</div></div>
                 <div class="col-md-6"><label class="form-label">Con copia (CC)</label><input class="form-control" name="cc" id="cCc" placeholder="opcional"><div class="form-text" id="cCcInfo">Se llena con los contactos del cliente marcados «Copiar en cobros» (el cliente los ve). Nosotros (los correos de Configuración) recibimos <strong>copia oculta</strong> automática de cada envío. Varios separados por coma.</div></div>
                 <div class="col-12"><label class="form-label d-flex justify-content-between">4. Asunto y mensaje *
@@ -280,6 +285,12 @@ require_once '../../includes/templates/header.php';
                 <div id="eDocs" class="d-flex flex-wrap gap-2"></div>
                 <div class="form-text">Marca la constancia de pago a cuenta u otros documentos y guarda los cambios para incluirlos en este correo programado. El correo mencionará los documentos seleccionados automáticamente (excepto en envío de recibos); revísalo en Vista previa. <a href="configuracion_documentos" target="_blank">Administrar documentos</a></div>
             </div>
+                    <div class="col-12 border-bottom pb-2 mb-1">
+                        <label class="form-label"><i class="bi bi-file-earmark-arrow-up"></i> Archivos extra</label>
+                        <div id="eExtras" class="d-flex flex-wrap gap-2 mb-2"></div>
+                        <input class="form-control" type="file" name="extras[]" id="eExtrasNuevos" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.csv,.jpg,.jpeg,.png,.webp">
+                        <div class="form-text">Agrega un reporte u otro archivo (PDF, Word, Excel, CSV o imagen; hasta 8 archivos, 10 MB cada uno y 15 MB en total). Marca «Quitar» en los que ya no quieras mandar y guarda los cambios.</div>
+                    </div>
                     <div class="col-12"><label class="form-label">Mensaje *</label><textarea id="eMensaje" class="form-control" rows="10"></textarea>
                         <div class="form-text">Las facturas y recibos adjuntos se conservan. Puedes agregar o quitar documentos de la empresa en la sección de adjuntos.</div></div>
                 </div>
@@ -649,7 +660,7 @@ require_once '../../includes/templates/header.php';
         if (!fd.get('receptor_id') || !seleccionadas().length) return Swal.fire('Faltan datos', 'Elige el cliente y al menos ' + (esCombo() ? 'un recibo o un pago pendiente' : { facturas: 'una factura', recibos: 'un recibo', plan: 'un pago del plan' }[bloque()]) + '.', 'info');
         if (modo === 'ahora') {
             const nd = docsMarcados().length;
-            const ok = await Swal.fire({ title: '¿Enviar ahora al cliente?', text: 'Se enviará a ' + fd.get('para') + ' con ' + seleccionadas().length + ' ' + ({ facturas: 'factura(s) adjunta(s)', recibos: 'recibo(s) adjunto(s)', plan: 'pago(s) del plan' }[bloque()]) + (nd ? ' y ' + nd + ' documento(s) de la empresa' : '') + '.', icon: 'question', showCancelButton: true, confirmButtonText: 'Enviar', cancelButtonText: 'Cancelar' });
+            const ok = await Swal.fire({ title: '¿Enviar ahora al cliente?', text: 'Se enviará a ' + fd.get('para') + ' con ' + seleccionadas().length + ' ' + ({ facturas: 'factura(s) adjunta(s)', recibos: 'recibo(s) adjunto(s)', plan: 'pago(s) del plan' }[bloque()]) + (nd ? ' y ' + nd + ' documento(s) de la empresa' : '') + (document.getElementById('cExtras').files.length ? ' y ' + document.getElementById('cExtras').files.length + ' archivo(s) extra' : '') + '.', icon: 'question', showCancelButton: true, confirmButtonText: 'Enviar', cancelButtonText: 'Cancelar' });
             if (!ok.isConfirmed) return;
         }
         Swal.fire({ title: modo === 'programar' ? 'Generando PDF y programando…' : 'Generando PDF y enviando…', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
@@ -692,7 +703,7 @@ require_once '../../includes/templates/header.php';
     });
 
     // ── Vista previa del correo (redacción y edición) ──
-    async function previa({ para, cc, asunto, html, receptor, ids, recibos, anticipos, plan, documentos, tipo, cobroId }) {
+    async function previa({ para, cc, asunto, html, receptor, ids, recibos, anticipos, plan, documentos, tipo, cobroId, extras, quitarExtras }) {
         const fd = new FormData();
         fd.append('tipo', tipo || '');
         if (cobroId) fd.append('cobro_id', cobroId);
@@ -702,6 +713,8 @@ require_once '../../includes/templates/header.php';
         (anticipos || []).forEach(i => fd.append('anticipo_ids[]', i));
         (plan || []).forEach(i => fd.append('plan_ids[]', i));
         (documentos || []).forEach(i => fd.append('documento_ids[]', i));
+        (extras || []).forEach(n => fd.append('extras_nombres[]', n));
+        (quitarExtras || []).forEach(i => fd.append('quitar_extras[]', i));
         try {
             const d = await fetch('cobro_accion.php', { method: 'POST', body: fd }).then(leer);
             const fila = (k, v) => `<dt class="col-sm-2 text-muted fw-normal">${k}</dt><dd class="col-sm-10 mb-1">${v || '<span class="text-muted">—</span>'}</dd>`;
@@ -713,7 +726,7 @@ require_once '../../includes/templates/header.php';
     }
     document.getElementById('btnPrevia')?.addEventListener('click', () => previa({
         para: document.getElementById('cPara').value, cc: document.getElementById('cCc').value, asunto: document.getElementById('cAsunto').value,
-        tipo: $tipo.value, html: getMensaje('cMensaje'), receptor: $cli.value, ids: bloque() === 'facturas' ? seleccionadas() : [], documentos: docsMarcados(),
+        tipo: $tipo.value, html: getMensaje('cMensaje'), receptor: $cli.value, extras: [...document.getElementById('cExtras').files].map(f => f.name), ids: bloque() === 'facturas' ? seleccionadas() : [], documentos: docsMarcados(),
         recibos: bloque() === 'recibos' ? [...$rec.querySelectorAll('input[data-ant="0"]:checked')].map(i => i.value) : [],
         plan: bloque() === 'plan' || esCombo() ? [...$plan.querySelectorAll('input:checked')].map(i => i.value) : [],
         anticipos: bloque() === 'recibos' ? [...$rec.querySelectorAll('input[data-ant="1"]:checked')].map(i => i.value) : [],
@@ -721,7 +734,7 @@ require_once '../../includes/templates/header.php';
     let editando = null;   // cobro abierto en «Editar» (para la vista previa)
     document.getElementById('ePrevia')?.addEventListener('click', () => previa({
         para: document.getElementById('ePara').value, cc: document.getElementById('eCc').value, asunto: document.getElementById('eAsunto').value,
-        cobroId: document.getElementById('eId').value, html: getMensaje('eMensaje'), receptor: editando?.receptor_id, ids: editando?.facturas || [], recibos: editando?.recibos || [], documentos: [...document.querySelectorAll('#eDocs input:checked')].map(i => i.value), anticipos: editando?.anticipos || [],
+        cobroId: document.getElementById('eId').value, html: getMensaje('eMensaje'), extras: [...document.getElementById('eExtrasNuevos').files].map(f => f.name), quitarExtras: [...document.querySelectorAll('#eExtras input:checked')].map(i => i.value), receptor: editando?.receptor_id, ids: editando?.facturas || [], recibos: editando?.recibos || [], documentos: [...document.querySelectorAll('#eDocs input:checked')].map(i => i.value), anticipos: editando?.anticipos || [],
     }));
 
     // ── Ver lo que se envió ──
@@ -739,7 +752,7 @@ require_once '../../includes/templates/header.php';
                 + fila('Asunto', esc((+c.prueba ? '[PRUEBA] ' : '') + c.asunto)) + fila('Estado', esc(estadosTxt[c.estado] || c.estado) + (c.error ? `<div class="text-danger">${esc(c.error)}</div>` : ''))
                 + fila('Programado', fmt(c.programado_para)) + fila('Enviado', fmt(c.enviado_en)) + fila('Creado', fmt(c.creado_en));
             document.getElementById('vAdjuntos').innerHTML = d.adjuntos.length ? d.adjuntos.map(a => a.existe
-                ? `<a class="btn btn-sm btn-outline-secondary me-1 mb-1" target="_blank" href="cobro_accion.php?pdf=${c.id}&${a.recibo_id ? 'recibo=' + a.recibo_id : (a.anticipo_id ? 'anticipo=' + a.anticipo_id : (a.documento_id ? 'documento=' + a.documento_id : (a.factura_id ? 'factura=' + a.factura_id : 'aviso=' + parseInt(a.correlativo, 10))))}"><i class="bi ${a.documento_id ? 'bi-paperclip text-primary' : 'bi-file-earmark-pdf text-danger'}"></i> ${esc(a.etiqueta)}</a>`
+                ? `<a class="btn btn-sm btn-outline-secondary me-1 mb-1" target="_blank" href="cobro_accion.php?pdf=${c.id}&${a.recibo_id ? 'recibo=' + a.recibo_id : (a.anticipo_id ? 'anticipo=' + a.anticipo_id : (a.extra_id ? 'extra=' + a.extra_id : a.documento_id ? 'documento=' + a.documento_id : (a.factura_id ? 'factura=' + a.factura_id : 'aviso=' + parseInt(a.correlativo, 10))))}"><i class="bi ${a.documento_id || a.extra_id ? 'bi-paperclip text-primary' : 'bi-file-earmark-pdf text-danger'}"></i> ${esc(a.etiqueta)}</a>`
                 : `<span class="badge text-bg-light border me-1">${esc(a.etiqueta)} (no disponible)</span>`).join('') : '<span class="text-muted small">Sin adjuntos.</span>';
             document.getElementById('vEnvios').innerHTML = d.envios.length ? '<ul class="list-unstyled small mb-0">' + d.envios.map(e =>
                 `<li class="mb-1"><i class="bi ${e.estado === 'enviado' ? 'bi-check-circle text-success' : 'bi-x-circle text-danger'}"></i> ${fmt(e.creado_en)} → ${esc(e.destinatario)}${e.error ? `<div class="text-danger">${esc(e.error)}</div>` : ''}</li>`).join('') + '</ul>'
@@ -762,6 +775,11 @@ require_once '../../includes/templates/header.php';
             document.getElementById('eDocs').innerHTML = disponibles.length ? disponibles.map(d => `<label class="border rounded px-2 py-1 small d-flex align-items-center gap-2">
                 <input class="form-check-input m-0" type="checkbox" name="documento_ids[]" value="${d.id}" data-vencido="${d.estado === 'vencido' ? '1' : '0'}" ${actuales.has(+d.id) ? 'checked' : ''}>
                 <span>${esc(d.nombre)}</span><span class="badge text-bg-light">${esc(d.txt)}</span></label>`).join('') : '<span class="text-muted small">No hay documentos disponibles. Agrégalos en Documentos de la empresa.</span>';
+            const extras = det.adjuntos.filter(x => x.extra_id);
+            document.getElementById('eExtras').innerHTML = extras.length ? extras.map(x => `<span class="border rounded px-2 py-1 small d-flex align-items-center gap-2">
+                <a target="_blank" href="cobro_accion.php?pdf=${c.id}&extra=${x.extra_id}"><i class="bi bi-paperclip text-primary"></i> ${esc(x.etiqueta)}</a>
+                <label class="text-danger m-0"><input class="form-check-input m-0 me-1" type="checkbox" name="quitar_extras[]" value="${x.extra_id}">Quitar</label></span>`).join('') : '<span class="text-muted small">Este correo no tiene archivos extra.</span>';
+            document.getElementById('eExtrasNuevos').value = '';
             document.getElementById('eNum').textContent = '#' + c.id;
             document.getElementById('eId').value = c.id;
             document.getElementById('ePara').value = c.para;
