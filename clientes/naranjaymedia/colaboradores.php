@@ -1976,6 +1976,7 @@ $categorias = $stmtCats->fetchAll(PDO::FETCH_ASSOC);
                     <div class="form-check mb-0 d-flex align-items-center gap-2 flex-grow-1">
                         <input class="form-check-input chk-cuota mt-0" type="checkbox" name="cuotas_ids[]" value="${cu.cuota_id}" data-monto="${cu.cuota_monto}" checked>
                         <label class="form-check-label text-muted" style="font-size:11px;cursor:pointer">${cu.prest_desc.substring(0,36)} <span class="badge bg-secondary ms-1" style="font-size:9px">cuota #${cu.numero_cuota}</span></label>
+                        ${+cu.tiene_comp ? `<a href="prestamo_comprobante.php?id=${cu.prestamo_id}" target="_blank" class="btn btn-sm btn-outline-success py-0 px-1" title="Ver el comprobante de este adelanto o préstamo" style="font-size:11px"><i class="bi bi-paperclip"></i> Comprobante</a>` : ''}
                     </div>
                     <span class="fw-bold text-danger text-nowrap" style="font-size:11px">-L ${parseFloat(cu.cuota_monto).toLocaleString('es-HN',{minimumFractionDigits:2})}</span>
                 </div>`;

@@ -57,7 +57,8 @@ try {
                c.monto       AS cuota_monto,
                c.numero_cuota,
                p.id          AS prestamo_id,
-               p.descripcion AS prest_desc
+               p.descripcion AS prest_desc,
+               (p.archivo_adjunto IS NOT NULL AND p.archivo_adjunto <> '') AS tiene_comp
         FROM colaborador_prestamo_cuotas c
         JOIN colaborador_prestamos p ON p.id = c.prestamo_id
         WHERE p.colaborador_id = ? AND p.cliente_id = ?

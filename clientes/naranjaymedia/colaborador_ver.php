@@ -163,7 +163,7 @@ $total_viaticos_pend = array_sum(array_column($viaticos_pendientes, 'monto_total
 $neto_quincena = round($neto_mes / $div, 2);
 $stmtCuotasAuto = $pdo->prepare("
     SELECT c.id AS cuota_id, c.monto AS cuota_monto, c.numero_cuota, c.fecha_esperada,
-           p.id AS prestamo_id, p.descripcion AS prest_desc, p.tipo
+           p.id AS prestamo_id, p.descripcion AS prest_desc, p.tipo, (p.archivo_adjunto IS NOT NULL AND p.archivo_adjunto <> '') AS tiene_comp
     FROM colaborador_prestamo_cuotas c
     JOIN colaborador_prestamos p ON p.id=c.prestamo_id
     WHERE p.colaborador_id=? AND p.cliente_id=?
@@ -2607,6 +2607,7 @@ $tipos_btn_p = [
                                             <span class="badge bg-secondary ms-1" style="font-size:.62rem">cuota
                                                 #<?= $ca['numero_cuota'] ?></span>
                                         </label>
+                                        <?php if (!empty($ca['tiene_comp'])): ?><a href="prestamo_comprobante.php?id=<?= (int)$ca['prestamo_id'] ?>" target="_blank" class="btn btn-sm btn-outline-success py-0 px-1" style="font-size:.7rem" title="Ver el comprobante de este adelanto o préstamo"><i class="bi bi-paperclip"></i> Comprobante</a><?php endif; ?>
                                     </div>
                                     <span class="fw-bold text-danger text-nowrap" style="font-size:.78rem">-L
                                         <?= number_format((float)$ca['cuota_monto'], 2) ?></span>
