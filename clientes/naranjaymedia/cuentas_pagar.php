@@ -187,7 +187,41 @@ require_once '../../includes/templates/header.php';
                 <label class="form-label">Fecha de pago</label><input type="date" id="pFecha" class="form-control" value="${new Date().toLocaleDateString('sv-SE')}">
                 <label class="form-label mt-2">Método</label><select id="pMetodo" class="form-select"><option value="transferencia">Transferencia</option><option value="efectivo">Efectivo</option><option value="cheque">Cheque</option><option value="tarjeta">Tarjeta</option><option value="otro">Otro</option></select>
                 <label class="form-label mt-2">Sale de la cuenta</label><select id="pCuenta" class="form-select"><option value="">— No registrar en banco —</option>${cuentas.map(c => `<option value="${c.id}"${c.pred ? ' selected' : ''}>${esc(c.txt)}</option>`).join('')}</select>
-                <label class="form-label mt-2">Comprobante (opcional)</label><input type="file" id="pArchivo" class="form-control" accept=".jpg,.jpeg,.png,.webp,.pdf"></div>`,
+                <label class="form-label mt-2">Comprobante <span class="text-muted fw-normal">(opcional · JPG, PNG, PDF)</span></label>
+                <div id="pZona" style="border:2px dashed #cbd5e1;border-radius:10px;padding:14px;text-align:center;cursor:pointer;transition:.15s">
+                    <i class="bi bi-cloud-upload text-secondary opacity-50 d-block mb-1" style="font-size:1.8rem"></i>
+                    <div class="small text-muted">Arrastrá el archivo aquí o <span class="text-success fw-semibold">seleccionalo</span></div>
+                    <input type="file" id="pArchivo" class="d-none" accept=".jpg,.jpeg,.png,.webp,.pdf">
+                </div>
+                <div id="pPrev" class="mt-2 d-none">
+                    <div class="d-flex align-items-center gap-2 p-2 rounded-2 border" style="background:#f8f9fa">
+                        <img id="pPrevImg" alt="" class="rounded border d-none" style="height:44px;width:44px;object-fit:cover">
+                        <i id="pPrevPdf" class="bi bi-file-earmark-pdf text-danger d-none" style="font-size:1.6rem"></i>
+                        <div class="flex-grow-1 overflow-hidden"><div id="pPrevNombre" class="small fw-semibold text-truncate"></div><div id="pPrevTam" class="text-muted" style="font-size:.72rem"></div></div>
+                        <button type="button" class="btn btn-sm btn-outline-danger" id="pQuitar" title="Quitar el archivo"><i class="bi bi-x-lg"></i></button>
+                    </div>
+                </div></div>`,
+            didOpen: () => {
+                const zona = document.getElementById('pZona'), inp = document.getElementById('pArchivo'), prev = document.getElementById('pPrev');
+                const poner = f => {
+                    if (!f) return;
+                    if (!/\.(jpe?g|png|webp|pdf)$/i.test(f.name)) { Swal.showValidationMessage('Solo JPG, PNG, WEBP o PDF.'); return; }
+                    Swal.resetValidationMessage();
+                    const dt = new DataTransfer(); dt.items.add(f); inp.files = dt.files;
+                    const img = document.getElementById('pPrevImg'), pdf = document.getElementById('pPrevPdf'), esImg = f.type.startsWith('image/');
+                    img.classList.toggle('d-none', !esImg); pdf.classList.toggle('d-none', esImg);
+                    if (esImg) img.src = URL.createObjectURL(f);
+                    document.getElementById('pPrevNombre').textContent = f.name;
+                    document.getElementById('pPrevTam').textContent = (f.size / 1048576 >= 1 ? (f.size / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(f.size / 1024)) + ' KB');
+                    prev.classList.remove('d-none'); zona.classList.add('d-none');
+                };
+                zona.addEventListener('click', () => inp.click());
+                inp.addEventListener('change', () => poner(inp.files[0]));
+                zona.addEventListener('dragover', e => { e.preventDefault(); zona.style.borderColor = '#059669'; zona.style.background = '#f0fff4'; });
+                zona.addEventListener('dragleave', () => { zona.style.borderColor = ''; zona.style.background = ''; });
+                zona.addEventListener('drop', e => { e.preventDefault(); zona.style.borderColor = ''; zona.style.background = ''; poner(e.dataTransfer.files[0]); });
+                document.getElementById('pQuitar').addEventListener('click', () => { inp.value = ''; prev.classList.add('d-none'); zona.classList.remove('d-none'); });
+            },
             showCancelButton: true, confirmButtonText: 'Registrar pago', cancelButtonText: 'Cancelar', confirmButtonColor: '#16a34a', focusConfirm: false,
             preConfirm: () => {
                 const fd = new FormData();
