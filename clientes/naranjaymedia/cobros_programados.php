@@ -176,6 +176,7 @@ require_once '../../includes/templates/header.php';
                 <div class="col-12">
                     <label class="form-label mb-1"><i class="bi bi-file-earmark-arrow-up"></i> Archivos extra (opcional)</label>
                     <input class="form-control" type="file" name="extras[]" id="cExtras" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.csv,.jpg,.jpeg,.png,.webp">
+                    <div id="cExtrasLista" class="d-flex flex-wrap gap-2 mt-2"></div>
                     <div class="form-text">Un reporte u otro archivo que quieras mandar junto con el correo: PDF, Word, Excel, CSV o imagen. Hasta 8 archivos, 10 MB cada uno y 15 MB en total. Solo viajan en este correo (no se guardan en Documentos de la empresa) y se ven en Vista previa.</div>
                 </div>
                 <div class="col-md-6"><label class="form-label">3. Para *</label><input class="form-control" name="para" id="cPara" placeholder="correo@cliente.com, otro@cliente.com" required><div class="form-text">Puedes agregar o cambiar destinatarios. Separa varios correos con coma; se guardan para este envío programado.</div></div>
@@ -289,7 +290,8 @@ require_once '../../includes/templates/header.php';
                         <label class="form-label"><i class="bi bi-file-earmark-arrow-up"></i> Archivos extra</label>
                         <div id="eExtras" class="d-flex flex-wrap gap-2 mb-2"></div>
                         <input class="form-control" type="file" name="extras[]" id="eExtrasNuevos" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.csv,.jpg,.jpeg,.png,.webp">
-                        <div class="form-text">Agrega un reporte u otro archivo (PDF, Word, Excel, CSV o imagen; hasta 8 archivos, 10 MB cada uno y 15 MB en total). Marca «Quitar» en los que ya no quieras mandar y guarda los cambios.</div>
+                        <div id="eExtrasLista" class="d-flex flex-wrap gap-2 mt-2"></div>
+                        <div class="form-text">Agrega un reporte u otro archivo (PDF, Word, Excel, CSV o imagen; hasta 8 archivos, 10 MB cada uno y 15 MB en total). Con «Quitar» sacás los que ya no querás mandar y guardás los cambios.</div>
                     </div>
                     <div class="col-12"><label class="form-label">Mensaje *</label><textarea id="eMensaje" class="form-control" rows="10"></textarea>
                         <div class="form-text">Las facturas y recibos adjuntos se conservan. Puedes agregar o quitar documentos de la empresa en la sección de adjuntos.</div></div>
@@ -702,6 +704,26 @@ require_once '../../includes/templates/header.php';
         accion(fd);
     });
 
+    // ── Archivos extra: elegir varias veces suma, y cada uno se puede quitar con su ✕ ──
+    function extrasQuitables(inputId, listaId) {
+        const inp = document.getElementById(inputId), lista = document.getElementById(listaId);
+        if (!inp || !lista) return;
+        let sel = [];
+        const pintar = () => {
+            const dt = new DataTransfer(); sel.forEach(f => dt.items.add(f)); inp.files = dt.files;
+            lista.innerHTML = sel.map((f, i) => `<span class="border rounded px-2 py-1 small d-flex align-items-center gap-2"><i class="bi bi-paperclip text-primary"></i>${esc(f.name)} <span class="text-muted">(${f.size < 1048576 ? Math.max(1, Math.round(f.size / 1024)) + ' KB' : (f.size / 1048576).toFixed(1) + ' MB'})</span>
+                <button type="button" class="btn btn-sm btn-outline-danger py-0 px-1" data-quitar="${i}" title="Quitar este archivo"><i class="bi bi-x-lg"></i></button></span>`).join('');
+        };
+        inp.addEventListener('change', () => {
+            for (const f of inp.files) if (!sel.some(x => x.name === f.name && x.size === f.size)) sel.push(f);
+            pintar();
+        });
+        lista.addEventListener('click', e => { const b = e.target.closest('[data-quitar]'); if (!b) return; sel.splice(+b.dataset.quitar, 1); pintar(); });
+        inp.reiniciar = () => { sel = []; pintar(); };
+    }
+    extrasQuitables('cExtras', 'cExtrasLista');
+    extrasQuitables('eExtrasNuevos', 'eExtrasLista');
+
     // ── Vista previa del correo (redacción y edición) ──
     async function previa({ para, cc, asunto, html, receptor, ids, recibos, anticipos, plan, documentos, tipo, cobroId, extras, quitarExtras }) {
         const fd = new FormData();
@@ -778,8 +800,9 @@ require_once '../../includes/templates/header.php';
             const extras = det.adjuntos.filter(x => x.extra_id);
             document.getElementById('eExtras').innerHTML = extras.length ? extras.map(x => `<span class="border rounded px-2 py-1 small d-flex align-items-center gap-2">
                 <a target="_blank" href="cobro_accion.php?pdf=${c.id}&extra=${x.extra_id}"><i class="bi bi-paperclip text-primary"></i> ${esc(x.etiqueta)}</a>
-                <label class="text-danger m-0"><input class="form-check-input m-0 me-1" type="checkbox" name="quitar_extras[]" value="${x.extra_id}">Quitar</label></span>`).join('') : '<span class="text-muted small">Este correo no tiene archivos extra.</span>';
-            document.getElementById('eExtrasNuevos').value = '';
+                <input type="checkbox" name="quitar_extras[]" value="${x.extra_id}" hidden>
+                <button type="button" class="btn btn-sm btn-outline-danger py-0 px-1 btn-quitar-extra" title="Quitar este archivo del correo"><i class="bi bi-x-lg"></i> Quitar</button></span>`).join('') : '<span class="text-muted small">Este correo no tiene archivos extra.</span>';
+            document.getElementById('eExtrasNuevos').reiniciar?.();
             document.getElementById('eNum').textContent = '#' + c.id;
             document.getElementById('eId').value = c.id;
             document.getElementById('ePara').value = c.para;
@@ -790,6 +813,14 @@ require_once '../../includes/templates/header.php';
             actualizarParrafoDocumentos('eMensaje', 'eDocs', c.tipo);
             bootstrap.Modal.getOrCreateInstance(document.getElementById('mEditar')).show();
         } catch (err) { Swal.fire('No se pudo', err.message, 'error'); }
+    });
+    document.getElementById('eExtras')?.addEventListener('click', e => {
+        const b = e.target.closest('.btn-quitar-extra'); if (!b) return;
+        const cb = b.parentElement.querySelector('input[type=checkbox]'); cb.checked = !cb.checked;
+        b.parentElement.querySelector('a').style.textDecoration = cb.checked ? 'line-through' : '';
+        b.parentElement.classList.toggle('opacity-50', cb.checked);
+        b.className = 'btn btn-sm py-0 px-1 btn-quitar-extra ' + (cb.checked ? 'btn-outline-secondary' : 'btn-outline-danger');
+        b.innerHTML = cb.checked ? '<i class="bi bi-arrow-counterclockwise"></i> Deshacer' : '<i class="bi bi-x-lg"></i> Quitar';
     });
     document.getElementById('eDocs')?.addEventListener('change', e => { actualizarParrafoDocumentos('eMensaje', 'eDocs', editando?.tipo); if (e.target.checked && e.target.dataset.vencido === '1') Swal.fire('Documento vencido', 'Este documento está vencido. Puedes renovarlo en Documentos de la empresa antes de adjuntarlo.', 'warning'); });
     document.getElementById('fEditar')?.addEventListener('submit', e => {
