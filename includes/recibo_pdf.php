@@ -183,10 +183,10 @@ function reciboRender(PDO $pdo, int $cid, array $r): string
     <table class="d">'
         . $fila('Concepto', $e($r['concepto']))
         . $fila('Período', $e($periodo))
-        . $fila('Contrato', '#' . (int)$r['contrato'] . ' · ' . $e($r['nombre_contrato']))
+        . (empty($r['contrato']) ? '' : $fila('Contrato', '#' . (int)$r['contrato'] . ' · ' . $e($r['nombre_contrato'])))
         . ($aviso ? $fila('Fecha de pago', $e($fPago) . ($lin && $lin['estado'] === 'vencido' ? ' <strong style="color:#b91c1c">(vencido: ' . (int)$lin['dias'] . ' día' . ((int)$lin['dias'] === 1 ? '' : 's') . ' de atraso)</strong>' : ''))
             . ($lin && (float)$lin['isv'] > 0 ? $fila('Valor sin ISV', 'L ' . number_format((float)$lin['monto'], 2)) . $fila('ISV 15 %', 'L ' . number_format((float)$lin['isv'], 2)) : '')
-            . $fila('Formas de pago', $cuentasHtml) : $fila('Forma de pago', $e($metodos[$r['metodo_pago']] ?? $r['metodo_pago'])))
+            . $fila('Formas de pago', $cuentasHtml) : $fila('Forma de pago', $e($metodos[$r['metodo_pago'] ?? ''] ?? ($r['metodo_pago'] ?? ''))))
         . $fila('Notas', $e($r['notas'] ?? ''))
         . ($r['estado'] === 'anulado' ? $fila('Estado', '<strong style="color:#b91c1c">ANULADO</strong>') : '') . '
     </table>
@@ -207,4 +207,44 @@ function reciboRender(PDO $pdo, int $cid, array $r): string
     $dompdf->setPaper('letter', 'portrait');
     $dompdf->render();
     return (string)$dompdf->output();
+}
+
+/** Recibo de una factura (el cliente lo pide «igual que la factura, pero que diga recibo»): mismo diseño, firma y sello de los recibos. $fecha = día del recibo (hoy si no se indica). */
+function reciboFacturaDatos(PDO $pdo, int $cid, int $facturaId, ?string $fecha = null): array
+{
+    $st = $pdo->prepare("SELECT f.id, f.correlativo, f.fecha_emision, f.total, f.estado, cf.nombre AS cliente, cf.rtn AS cliente_rtn
+        FROM facturas f JOIN clientes_factura cf ON cf.id = f.receptor_id AND cf.cliente_id = f.cliente_id
+        WHERE f.id = ? AND f.cliente_id = ?");
+    $st->execute([$facturaId, $cid]);
+    $f = $st->fetch(PDO::FETCH_ASSOC);
+    if (!$f) throw new Exception("Factura no encontrada.");
+    if ($f['estado'] === 'anulada') throw new Exception("La factura está anulada: no se puede generar un recibo.");
+    $it = $pdo->prepare("SELECT p.nombre, i.descripcion_html FROM factura_items_receptor i LEFT JOIN productos_clientes p ON p.id = i.producto_id WHERE i.factura_id = ? ORDER BY i.id");
+    $it->execute([$facturaId]);
+    $conceptos = [];
+    foreach ($it->fetchAll(PDO::FETCH_ASSOC) as $i) {
+        $t = trim((string)$i['descripcion_html']) !== '' ? trim((string)$i['descripcion_html']) : trim((string)$i['nombre']);
+        if ($t !== '') $conceptos[] = mb_strtoupper(strip_tags($t), 'UTF-8');
+    }
+    $fecha = $fecha && preg_match('/^\d{4}-\d{2}-\d{2}$/', $fecha) && strtotime($fecha) ? $fecha : date('Y-m-d');
+    $MES = [1 => 'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+    $fe = (int)substr($f['fecha_emision'], 8, 2) . ' de ' . $MES[(int)substr($f['fecha_emision'], 5, 2)] . ' de ' . substr($f['fecha_emision'], 0, 4);
+    return [
+        'titulo' => 'RECIBO', 'num' => $f['correlativo'], 'fecha_emision' => $fecha, 'monto' => (float)$f['total'],
+        'cliente' => $f['cliente'], 'cliente_rtn' => $f['cliente_rtn'], 'contrato' => 0, 'nombre_contrato' => '',
+        'concepto' => $conceptos ? implode('; ', $conceptos) : 'Pago de la factura ' . $f['correlativo'], 'periodo_mes' => null, 'periodo_anio' => null,
+        'metodo_pago' => '', 'estado' => 'emitido',
+        'notas' => 'Corresponde al pago de la factura N.º ' . $f['correlativo'] . ', emitida el ' . $fe . ', por L ' . number_format((float)$f['total'], 2) . '.',
+        'pie' => 'Este recibo no sustituye a la factura.',
+    ];
+}
+
+function reciboFacturaPdf(PDO $pdo, int $cid, int $facturaId, ?string $fecha = null): string
+{
+    return reciboRender($pdo, $cid, reciboFacturaDatos($pdo, $cid, $facturaId, $fecha));
+}
+
+function reciboFacturaArchivo(string $correlativo): string
+{
+    return 'Recibo de factura ' . $correlativo . '.pdf';
 }

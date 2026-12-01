@@ -690,6 +690,13 @@ if (!function_exists('formatFecha')) {
 				<button onclick="window.print()" class="btn-ab btn-ab-print">
 					🖨️ Imprimir / PDF
 				</button>
+				<?php if ($factura['estado'] === 'emitida' && in_array($rol_usuario, ['admin', 'superadmin', 'facturador'], true)): ?>
+					<form action="factura_recibo_pdf" method="get" target="_blank" class="d-inline-flex align-items-center gap-1 m-0" title="Recibo de esta factura, con la firma y el sello de la empresa (para clientes que piden recibo además de la factura)">
+						<input type="hidden" name="id" value="<?= (int)$factura_id ?>">
+						<input type="date" name="fecha" value="<?= date('Y-m-d') ?>" class="form-control form-control-sm" style="width:auto" aria-label="Fecha del recibo">
+						<button type="submit" class="btn-ab btn-ab-print">🧾 Generar recibo (firma y sello)</button>
+					</form>
+				<?php endif; ?>
 				<?php if ($esAdmin && $factura['estado'] === 'emitida'): ?>
 					<a href="nuevo_cobro?receptor_id=<?= (int)$factura['receptor_id'] ?>&tipo=envio_factura&facturas=<?= (int)$factura_id ?>" class="btn-ab btn-ab-mail" title="Enviar esta factura por correo (ahora o programado)">
 						✉️ Enviar por correo

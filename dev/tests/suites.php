@@ -3806,6 +3806,7 @@ require __DIR__ . "/comisiones.php";
 require __DIR__ . "/cotizacion_vincular.php";
 
 require __DIR__ . "/comprobantes_otros.php";
+require __DIR__ . "/recibo_factura.php";
 require __DIR__ . "/cobros_extras.php";
 require __DIR__ . "/factura_gastos_cobrar_edicion.php";
 
