@@ -6,6 +6,17 @@ require_once '../../includes/intentos.php';
 require_once '../../includes/inventario.php';
 require_once '../../includes/cobros.php';
 
+/** Nombre del PDF de una factura: «Factura 000-002-01-00000201 - CLIENTE - 16 de noviembre de 2026.pdf» (con (ANULADA) si lo está). */
+function facturaNombreArchivo(array $f): string
+{
+	$MES = [1 => 'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+	$limpia = fn($t) => trim(preg_replace('#\s+#u', ' ', preg_replace('#[\\\\/:*?"<>|\x00-\x1f]+#u', ' ', (string)$t)));
+	$fecha = !empty($f['fecha_emision']) ? (int)substr($f['fecha_emision'], 8, 2) . ' de ' . $MES[(int)substr($f['fecha_emision'], 5, 2)] . ' de ' . substr($f['fecha_emision'], 0, 4) : '';
+	$cliente = mb_substr($limpia($f['receptor_nombre'] ?? ''), 0, 70);
+	$partes = array_filter(['Factura ' . $limpia($f['correlativo'] ?? $f['id']), $cliente, $fecha]);
+	return implode(' - ', $partes) . (($f['estado'] ?? '') === 'anulada' ? ' (ANULADA)' : '') . '.pdf';
+}
+
 function renderFacturaPdfToString($factura_id)
 {
 	global $pdo;
@@ -63,7 +74,7 @@ try {
 			throw new Exception('No tienes permisos para exportar facturas.');
 		}
 
-		$stmt = $pdo->prepare("SELECT id, correlativo, cliente_id FROM facturas WHERE id = ?");
+		$stmt = $pdo->prepare("SELECT f.id, f.correlativo, f.cliente_id, f.fecha_emision, f.estado, cf.nombre AS receptor_nombre FROM facturas f LEFT JOIN clientes_factura cf ON cf.id = f.receptor_id WHERE f.id = ?");
 		$stmt->execute([$factura_id]);
 		$factura_row = $stmt->fetch(PDO::FETCH_ASSOC);
 		if (!$factura_row) {
@@ -73,14 +84,14 @@ try {
 			throw new Exception('No autorizado para esta factura.');
 		}
 
-		$filename = 'factura_' . preg_replace('/[^A-Za-z0-9._-]/', '_', $factura_row['correlativo'] ?? $factura_id) . '.pdf';
+		$filename = facturaNombreArchivo($factura_row);
 		$rendered = renderFacturaPdfToString($factura_id);
 		if ($rendered === false || $rendered === '') {
 			throw new Exception('No se pudo generar el PDF de la factura.');
 		}
 
 		header('Content-Type: application/pdf');
-		header('Content-Disposition: attachment; filename="' . $filename . '"');
+		header('Content-Disposition: attachment; filename="' . preg_replace('/[^A-Za-z0-9._ -]/', '_', iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', $filename) ?: 'factura.pdf') . '"; filename*=UTF-8\'\'' . rawurlencode($filename));
 		header('Content-Length: ' . strlen($rendered));
 		echo $rendered;
 		exit;
@@ -119,7 +130,7 @@ try {
 		}
 
 		foreach ($factura_ids as $factura_id_iter) {
-			$stmt = $pdo->prepare("SELECT id, correlativo, cliente_id FROM facturas WHERE id = ?");
+			$stmt = $pdo->prepare("SELECT f.id, f.correlativo, f.cliente_id, f.fecha_emision, f.estado, cf.nombre AS receptor_nombre FROM facturas f LEFT JOIN clientes_factura cf ON cf.id = f.receptor_id WHERE f.id = ?");
 			$stmt->execute([$factura_id_iter]);
 			$factura_row = $stmt->fetch(PDO::FETCH_ASSOC);
 			if (!$factura_row) {
@@ -129,7 +140,7 @@ try {
 				continue;
 			}
 
-			$filename = 'factura_' . preg_replace('/[^A-Za-z0-9._-]/', '_', $factura_row['correlativo'] ?? $factura_id_iter) . '.pdf';
+			$filename = facturaNombreArchivo($factura_row);
 			$rendered = renderFacturaPdfToString($factura_id_iter);
 			if ($rendered === false) {
 				continue;
