@@ -2243,8 +2243,10 @@ f.addEventListener('submit', e => { e.preventDefault(); aplicar(); });
 				}
 
 				const disposition = response.headers.get('content-disposition') || '';
-				const match = disposition.match(/filename="?([^"]+)"?/);
-				const filename = match ? match[1] : `factura_${id}.pdf`;
+				// filename* trae el nombre completo con tildes y eñes; filename es solo el respaldo sin ellas
+				const utf = disposition.match(/filename\*=UTF-8''([^;]+)/i);
+				const match = disposition.match(/filename="?([^";]+)"?/);
+				const filename = utf ? decodeURIComponent(utf[1]) : (match ? match[1] : `factura_${id}.pdf`);
 				const buffer = await response.arrayBuffer();
 				zip.file(filename, buffer);
 

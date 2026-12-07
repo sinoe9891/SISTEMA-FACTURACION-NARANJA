@@ -945,7 +945,9 @@ if ($modo_exportar) {
 		$dompdf->setPaper('letter', 'portrait');
 		$dompdf->render();
 
-		$filename = 'factura_' . preg_replace('/[^A-Za-z0-9._-]/', '_', $factura['correlativo'] ?? $factura_id) . ($vistaUsd ? '_USD' : '_HNL') . '.pdf';
+		require_once '../../includes/factura_nombre.php';
+		$filename = facturaNombreArchivo($factura);
+		if ($vistaUsd) $filename = substr($filename, 0, -4) . ' (USD).pdf';
 		if ($modo_pdf_bytes) {
 			echo $dompdf->output();
 			return;
