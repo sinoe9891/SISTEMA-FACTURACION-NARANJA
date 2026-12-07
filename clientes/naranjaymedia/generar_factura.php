@@ -90,6 +90,18 @@ $contratosFactura = array_values(array_filter(facturaContratosDisponibles($pdo, 
 if ($get_receptor_id)
     $contratos_iniciales = array_values(array_filter($contratosFactura, fn($c) => in_array($get_receptor_id, $c['receptores'], true)));
 
+// Plan de pagos de esos contratos: al elegir uno se ve cuánto va pagado y qué pago cubre esta factura
+require_once '../../includes/contrato_plan.php';
+$planesFactura = [];
+foreach ($contratosFactura as $c) {
+    $ls = planLineas($pdo, (int)$cliente_id, (int)$c['id']);
+    if (!$ls) continue;
+    $res = planResumen($ls);
+    $planesFactura[$c['id']] = ['total' => $res['total'], 'pagado' => $res['cobrado'], 'facturado' => $res['facturado'], 'pendiente' => $res['pendiente'],
+        'lineas' => array_map(fn($l) => ['id' => (int)$l['id'], 'concepto' => $l['concepto'], 'fecha' => $l['fecha'], 'monto' => (float)$l['monto'], 'total' => (float)$l['total'],
+            'estado' => $l['estado'], 'cobro' => $l['cobro'], 'vinculado' => $l['vinculado']], $ls)];
+}
+
 // Gastos pagados por la empresa que se le cobran al cliente (p. ej. su hosting): aviso al elegir el cliente
 require_once '../../includes/gastos_cobrar.php';
 $gastosCobrar = [];
@@ -306,7 +318,6 @@ require_once '../../includes/templates/header.php';
 
     <?php $caiAlertaClase = ''; require '../../includes/templates/cai_alerta.php'; ?>
     <form id="formFactura" action="guardar_factura" method="POST">
-        <?php if ((int)($_GET['plan_linea'] ?? 0)): ?><input type="hidden" name="plan_linea" value="<?= (int)$_GET['plan_linea'] ?>"><?php endif; ?>
         <input type="hidden" name="establecimiento_id"
             value="<?= htmlspecialchars($_SESSION['establecimiento_activo'] ?? '') ?>">
         <input type="hidden" name="estado" value="emitida">
@@ -369,6 +380,7 @@ require_once '../../includes/templates/header.php';
                                     <?php endforeach; ?>
                                 </select>
                                 <div class="form-text">Selecciona el contrato al que corresponde o «Sin contrato». Asociarla facilita el seguimiento mensual desde Contratos.</div>
+                                <div id="bloquePlan" class="border rounded p-3 mt-2 small" style="background:#f8fafc" hidden></div>
                                 <div class="row g-2 mt-1" id="bloquePeriodo" hidden>
                                     <div class="col-7 col-md-5"><label class="fv-form-label">Mes que cubre</label>
                                         <select name="periodo_mes" id="periodoMes" class="form-select">
@@ -669,11 +681,55 @@ require_once '../../includes/templates/header.php';
         pintar(false);
     })();
 
+    /* ── Contrato con plan de pagos → lo pagado, lo que falta y qué pago cubre esta factura ── */
+    const PLANES_FACTURA = <?= json_encode((object)$planesFactura, JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE) ?>;
+    (() => {
+        const selC = document.getElementById('contrato_id'), box = document.getElementById('bloquePlan');
+        const URL_LINEA = +new URLSearchParams(location.search).get('plan_linea') || 0;
+        const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        const L = v => 'L ' + Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        const dmy = f => f ? f.split('-').reverse().join('/') : '';
+        const estado = l => l.estado === 'pagado' ? `<span class="badge bg-success">Pagado</span> ${esc(l.cobro)}`
+            : l.estado === 'facturado' ? `<span class="badge bg-warning text-dark">Facturado, por cobrar</span> ${esc(l.cobro)}`
+            : `<span class="badge bg-secondary">Sin facturar</span>${l.fecha ? ' · ' + dmy(l.fecha) : ''}`;
+        function pintar() {
+            const plan = PLANES_FACTURA[selC.value];
+            box.hidden = !plan;
+            if (!plan) { box.innerHTML = ''; return; }
+            const ct = CONTRATOS_FACTURA.find(c => String(c.id) === selC.value);
+            const libres = plan.lineas.filter(l => !l.vinculado);
+            const elegida = libres.find(l => l.id === URL_LINEA) || (ct?.tipo === 'proyecto' ? libres[0] : null);
+            // En contratos largos solo se listan los pagos ya hechos más recientes y los próximos por facturar
+            const ver = plan.lineas.length <= 6 ? plan.lineas
+                : [...plan.lineas.filter(l => l.vinculado).slice(-2), ...libres.slice(0, 3), ...(elegida && !libres.slice(0, 3).includes(elegida) ? [elegida] : [])];
+            box.innerHTML = `<div class="fw-semibold mb-2">Total del contrato ${L(plan.total)} · <span class="text-success">Pagado ${L(plan.pagado)}</span>`
+                + (plan.facturado > 0 ? ` · Facturado por cobrar ${L(plan.facturado)}` : '') + ` · <span class="text-danger">Sin facturar ${L(plan.pendiente)}</span></div>`
+                + ver.map(l => `<label class="d-flex gap-2 align-items-start py-1 border-top">
+                    <input type="radio" class="form-check-input mt-1" name="plan_linea" value="${l.id}" ${l.vinculado ? 'disabled' : ''} ${elegida === l ? 'checked' : ''}>
+                    <span class="flex-grow-1">${esc(l.concepto)}<br>${estado(l)}</span><strong class="text-nowrap">${L(l.total)}</strong></label>`).join('')
+                + (libres.length ? `<label class="d-flex gap-2 align-items-start py-1 border-top"><input type="radio" class="form-check-input mt-1" name="plan_linea" value="" ${elegida ? '' : 'checked'}><span>Ninguno: no ligar al plan</span></label>
+                    <div class="text-muted mt-1">Marcá el pago que cubre esta factura.</div>` : '');
+        }
+        // Al marcar un pago, la primera línea toma su monto (sin ISV)
+        box.addEventListener('change', e => {
+            const l = PLANES_FACTURA[selC.value]?.lineas.find(x => String(x.id) === e.target.value);
+            if (!l) return;
+            document.querySelector('#productos-container .producto-item input[name$="[precio]"]').value = MF.desdeLempiras(l.monto).toFixed(2);
+            calcularTotales();
+        });
+        selC.addEventListener('change', pintar);
+        document.getElementById('receptor_id').addEventListener('change', pintar);
+        pintar();
+    })();
+
     /* ── Contrato → su servicio y monto en la primera línea ───────────────────── */
     document.getElementById('contrato_id').addEventListener('change', async function() {
         const ct = CONTRATOS_FACTURA.find(c => String(c.id) === this.value);
         if (!ct) return;
-        const m = MF.desdeLempiras(parseFloat(this.selectedOptions[0]?.dataset.monto) || 0);
+        // Con un pago del plan marcado se usa su monto (p. ej. el 50 %), no el total del contrato
+        const marcado = document.querySelector('#bloquePlan input[name="plan_linea"]:checked')?.value;
+        const lineaPlan = PLANES_FACTURA[this.value]?.lineas.find(l => String(l.id) === marcado);
+        const m = MF.desdeLempiras(lineaPlan ? lineaPlan.monto : parseFloat(this.selectedOptions[0]?.dataset.monto) || 0);
         const fila = document.querySelector('#productos-container .producto-item');
         const sel = fila.querySelector('select[name$="[id]"]'), pr = fila.querySelector('input[name$="[precio]"]');
         // Si la primera línea ya tiene otro servicio, se pregunta antes de cambiarla
