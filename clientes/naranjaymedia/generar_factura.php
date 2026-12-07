@@ -97,7 +97,9 @@ foreach ($contratosFactura as $c) {
     $ls = planLineas($pdo, (int)$cliente_id, (int)$c['id']);
     if (!$ls) continue;
     $res = planResumen($ls);
-    $planesFactura[$c['id']] = ['total' => $res['total'], 'pagado' => $res['cobrado'], 'facturado' => $res['facturado'], 'pendiente' => $res['pendiente'],
+    // «Con factura»: la línea ya tiene su factura (directa o por el anticipo aplicado). Un anticipo sin factura no cuenta
+    $conFactura = array_filter($ls, fn($l) => $l['vinculado'] && ($l['factura_id'] || $l['anticipo_factura_id']));
+    $planesFactura[$c['id']] = ['total' => $res['total'], 'pagado' => $res['cobrado'], 'facturado' => $res['facturado'], 'hayFactura' => (bool)$conFactura,
         'lineas' => array_map(fn($l) => ['id' => (int)$l['id'], 'concepto' => $l['concepto'], 'fecha' => $l['fecha'], 'monto' => (float)$l['monto'], 'total' => (float)$l['total'],
             'estado' => $l['estado'], 'cobro' => $l['cobro'], 'vinculado' => $l['vinculado']], $ls)];
 }
@@ -318,6 +320,7 @@ require_once '../../includes/templates/header.php';
 
     <?php $caiAlertaClase = ''; require '../../includes/templates/cai_alerta.php'; ?>
     <form id="formFactura" action="guardar_factura" method="POST">
+        <?php if ((int)($_GET['plan_linea'] ?? 0)): ?><input type="hidden" name="plan_linea" value="<?= (int)$_GET['plan_linea'] ?>" id="planLineaUrl"><?php endif; ?>
         <input type="hidden" name="establecimiento_id"
             value="<?= htmlspecialchars($_SESSION['establecimiento_activo'] ?? '') ?>">
         <input type="hidden" name="estado" value="emitida">
@@ -695,15 +698,19 @@ require_once '../../includes/templates/header.php';
         function pintar() {
             const plan = PLANES_FACTURA[selC.value];
             box.hidden = !plan;
+            if (plan) document.getElementById('planLineaUrl')?.remove();   // desde aquí manda lo marcado en el resumen
             if (!plan) { box.innerHTML = ''; return; }
             const ct = CONTRATOS_FACTURA.find(c => String(c.id) === selC.value);
             const libres = plan.lineas.filter(l => !l.vinculado);
-            const elegida = libres.find(l => l.id === URL_LINEA) || (ct?.tipo === 'proyecto' ? libres[0] : null);
+            // Sin ninguna factura del contrato se factura el total, aunque ya hayan abonado: no se marca ningún pago solo
+            const hayFactura = plan.hayFactura || (ct?.ultimo_cubierto ?? null) !== null;
+            const elegida = libres.find(l => l.id === URL_LINEA) || (ct?.tipo === 'proyecto' && hayFactura ? libres[0] : null);
             // En contratos largos solo se listan los pagos ya hechos más recientes y los próximos por facturar
             const ver = plan.lineas.length <= 6 ? plan.lineas
                 : [...plan.lineas.filter(l => l.vinculado).slice(-2), ...libres.slice(0, 3), ...(elegida && !libres.slice(0, 3).includes(elegida) ? [elegida] : [])];
             box.innerHTML = `<div class="fw-semibold mb-2">Total del contrato ${L(plan.total)} · <span class="text-success">Pagado ${L(plan.pagado)}</span>`
-                + (plan.facturado > 0 ? ` · Facturado por cobrar ${L(plan.facturado)}` : '') + ` · <span class="text-danger">Sin facturar ${L(plan.pendiente)}</span></div>`
+                + (plan.facturado > 0 ? ` · Facturado por cobrar ${L(plan.facturado)}` : '') + ` · <span class="text-danger">Falta cobrar ${L(plan.total - plan.pagado)}</span></div>`
+                + (ct?.tipo === 'proyecto' && !hayFactura && !elegida ? `<div class="alert alert-info py-2 mb-2">Este contrato todavía no tiene factura: corresponde facturar el <strong>total</strong>${plan.pagado > 0 ? `, aunque ya pagaron ${L(plan.pagado)} (ese anticipo se aplica a la factura)` : ''}.</div>` : '')
                 + ver.map(l => `<label class="d-flex gap-2 align-items-start py-1 border-top">
                     <input type="radio" class="form-check-input mt-1" name="plan_linea" value="${l.id}" ${l.vinculado ? 'disabled' : ''} ${elegida === l ? 'checked' : ''}>
                     <span class="flex-grow-1">${esc(l.concepto)}<br>${estado(l)}</span><strong class="text-nowrap">${L(l.total)}</strong></label>`).join('')
@@ -713,11 +720,13 @@ require_once '../../includes/templates/header.php';
         // Al marcar un pago, la primera línea toma su monto (sin ISV)
         box.addEventListener('change', e => {
             const l = PLANES_FACTURA[selC.value]?.lineas.find(x => String(x.id) === e.target.value);
-            if (!l) return;
-            document.querySelector('#productos-container .producto-item input[name$="[precio]"]').value = MF.desdeLempiras(l.monto).toFixed(2);
+            const total = parseFloat(selC.selectedOptions[0]?.dataset.monto) || 0;
+            const monto = l ? l.monto : (CONTRATOS_FACTURA.find(c => String(c.id) === selC.value)?.tipo === 'proyecto' ? total : 0);
+            if (!monto) return;
+            document.querySelector('#productos-container .producto-item input[name$="[precio]"]').value = MF.desdeLempiras(monto).toFixed(2);
             calcularTotales();
         });
-        selC.addEventListener('change', pintar);
+        selC.addEventListener('change', () => { document.getElementById('planLineaUrl')?.remove(); pintar(); });
         document.getElementById('receptor_id').addEventListener('change', pintar);
         pintar();
     })();
