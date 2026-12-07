@@ -338,7 +338,7 @@ require_once '../../includes/templates/header.php';
                             <option value="<?= $ct['id'] ?>" <?= (int)$factura['contrato_id'] === $ct['id'] ? 'selected' : '' ?>><?= htmlspecialchars($ct['etiquetas'][(int)$factura['receptor_id']] ?? '#'.$ct['id'].' · '.$ct['nombre'].' · '.$ct['estado']) ?></option>
                             <?php endforeach; ?>
                         </select>
-                        <div class="form-text" id="contratoAyuda">Selecciona el contrato al que corresponde o «Sin contrato». La asociación se guarda al guardar la factura y no cambia sus productos ni importes.</div>
+                        <div class="form-text" id="contratoAyuda">Selecciona el contrato al que corresponde o «Sin contrato». La asociación se guarda al guardar la factura. Si marcás un pago del plan, la primera línea toma su monto.</div>
                         <div id="bloquePlan" class="border rounded p-3 mt-2 small" style="background:#f8fafc" hidden></div>
                         </div>
                         <?php if ($gcLista): $gcE = fn($t) => htmlspecialchars((string)$t, ENT_QUOTES, 'UTF-8'); ?>
@@ -963,9 +963,22 @@ require_once '../../includes/templates/header.php';
                 + ver.map(l => `<label class="d-flex gap-2 align-items-start py-1 border-top">`
                     + (ligar ? `<input type="radio" class="form-check-input mt-1" name="plan_linea" value="${l.id}" ${l === marcada ? 'checked' : l.vinculado ? 'disabled' : ''}>` : '')
                     + `<span class="flex-grow-1">${esc(l.concepto)}${l.factura_id === ESTA ? ' <span class="badge bg-primary">Esta factura</span>' : ''}<br>${estado(l)}</span><strong class="text-nowrap">${L(l.total)}</strong></label>`).join('')
-                + (ligar ? `<label class="d-flex gap-2 align-items-start py-1 border-top"><input type="radio" class="form-check-input mt-1" name="plan_linea" value="" ${marcada ? '' : 'checked'}><span>Ninguno: no ligar al plan</span></label>
+                + (ligar ? `<label class="d-flex gap-2 align-items-start py-1 border-top"><input type="radio" class="form-check-input mt-1" name="plan_linea" value="" ${marcada ? '' : 'checked'}><span>${contratosFactura.find(c => String(c.id) === selC.value)?.tipo === 'proyecto' ? 'Total del contrato (sin ligar a un pago)' : 'Ninguno: no ligar al plan'}</span></label>
                     <div class="text-muted mt-1">Marcá el pago que cubre esta factura y guardá. Los pagos ya cobrados con otro documento no se pueden elegir.</div>` : '');
         }
+        // Al elegir un pago, la primera línea toma su monto sin ISV; «Total del contrato» pone el total (en proyectos)
+        box.addEventListener('change', e => {
+            if (e.target.name !== 'plan_linea') return;
+            const plan = PLANES[selC.value], l = plan.lineas.find(x => String(x.id) === e.target.value);
+            const proyecto = contratosFactura.find(c => String(c.id) === selC.value)?.tipo === 'proyecto';
+            const monto = l ? l.monto : (proyecto ? plan.lineas.reduce((a, x) => a + x.monto, 0) : 0);
+            const precio = document.querySelector('#productos-container .producto-item input[name$="[precio_unitario]"]');
+            if (!monto || !precio) return;
+            precio.value = MF.desdeLempiras(monto).toFixed(2);
+            precio.dispatchEvent(new Event('input', { bubbles: true }));
+            calcularTotalYLetra();
+            Swal.fire({ toast: true, position: 'top-end', icon: 'info', title: `Primera línea: ${L(monto)} sin ISV. Revisá el total antes de guardar.`, timer: 4000, showConfirmButton: false });
+        });
         selC.addEventListener('change', pintar);
         pintar();
     })();
