@@ -184,10 +184,9 @@ if (!function_exists('formatFecha')) {
 <head>
 	<meta charset="UTF-8" />
 	<?php
-	$titulo_factura = 'Factura ' . htmlspecialchars($factura['correlativo']);
-	if (!empty($factura['receptor_nombre'])) $titulo_factura .= ' - ' . htmlspecialchars($factura['receptor_nombre']);
-	if (!empty($factura['fecha_emision']))   $titulo_factura .= ' - ' . formatFecha($factura['fecha_emision']);
-	if (!empty($items) && !empty($items[0]['descripcion_html'])) $titulo_factura .= ' - Corresponde a ' . htmlspecialchars($items[0]['descripcion_html']);
+	// Es el nombre que propone «Imprimir / PDF»: el mismo de las descargas (número, cliente y fecha), sin la descripción
+	require_once '../../includes/factura_nombre.php';
+	$titulo_factura = htmlspecialchars(substr(facturaNombreArchivo($factura), 0, -4));
 	?>
 	<title><?= $titulo_factura ?></title>
 	<?php if (!($modo_pdf || $modo_pdf_bytes)): ?>
