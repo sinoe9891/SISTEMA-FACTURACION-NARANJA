@@ -49,7 +49,7 @@ function facturaPlanes(PDO $pdo, int $cid, array $contratos): array
         $conFactura = array_filter($ls, fn($l) => $l['vinculado'] && ($l['factura_id'] || $l['anticipo_factura_id']));
         $planes[$c['id']] = ['total' => $res['total'], 'pagado' => $res['cobrado'], 'facturado' => $res['facturado'], 'hayFactura' => (bool)$conFactura,
             'lineas' => array_map(fn($l) => ['id' => (int)$l['id'], 'concepto' => $l['concepto'], 'fecha' => $l['fecha'], 'monto' => (float)$l['monto'], 'total' => (float)$l['total'],
-                'estado' => $l['estado'], 'cobro' => $l['cobro'], 'vinculado' => $l['vinculado'], 'factura_id' => (int)($l['factura_id'] ?: $l['anticipo_factura_id'])], $ls)];
+                'estado' => $l['estado'], 'cobro' => $l['cobro'], 'vinculado' => $l['vinculado'], 'factura_id' => (int)($l['factura_id'] ?: $l['anticipo_factura_id']), 'directa' => (int)$l['factura_id']], $ls)];
     }
     return $planes;
 }

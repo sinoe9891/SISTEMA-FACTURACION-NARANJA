@@ -380,12 +380,17 @@ try {
 		invDescontarFactura($pdo, $cliente_factura, (int)$factura_id, (int)$factura['establecimiento_id'], (int)$usuario_id);
 	}
 
-	// Pago del plan marcado al editar (solo si la factura no cubría ya uno)
-	if ($es_admin && $contratoId && (int)($_POST['plan_linea'] ?? 0)) {
+	// Pago del plan que cubre la factura: se puede marcar, mover a otro pago o quitar («Ninguno»)
+	if ($es_admin && array_key_exists('plan_linea', $_POST)) {
 		require_once '../../includes/contrato_plan.php';
-		$ya = $pdo->prepare("SELECT COUNT(*) FROM contratos_plan WHERE cliente_id = ? AND factura_id = ?");
-		$ya->execute([(int)$cliente_factura, (int)$factura_id]);
-		if (!$ya->fetchColumn()) planVincular($pdo, (int)$cliente_factura, (int)$_POST['plan_linea'], 'factura', (int)$factura_id);
+		$st = $pdo->prepare("SELECT id FROM contratos_plan WHERE cliente_id = ? AND factura_id = ?");
+		$st->execute([(int)$cliente_factura, (int)$factura_id]);
+		$actual = (int)$st->fetchColumn();
+		$nueva = $contratoId ? (int)$_POST['plan_linea'] : 0;
+		if ($nueva !== $actual) {
+			if ($actual) planDesvincular($pdo, (int)$cliente_factura, $actual);
+			if ($nueva) planVincular($pdo, (int)$cliente_factura, $nueva, 'factura', (int)$factura_id);
+		}
 	}
 
 	require_once '../../includes/factura_notas.php';

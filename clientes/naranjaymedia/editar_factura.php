@@ -952,17 +952,19 @@ require_once '../../includes/templates/header.php';
             const plan = PLANES[selC.value];
             box.hidden = !plan;
             if (!plan) { box.innerHTML = ''; return; }
-            const yaLigada = Object.values(PLANES).some(p => p.lineas.some(l => l.factura_id === ESTA));
-            const ligar = PUEDE_LIGAR && !yaLigada && plan.lineas.some(l => !l.vinculado);
+            // Se puede elegir el pago que cubre (o ninguno). Si la cubre un anticipo, eso se cambia en el contrato
+            const porAnticipo = plan.lineas.some(l => l.factura_id === ESTA && l.directa !== ESTA);
+            const marcada = plan.lineas.find(l => l.directa === ESTA);
+            const ligar = PUEDE_LIGAR && !porAnticipo && plan.lineas.some(l => !l.vinculado || l === marcada);
             const propia = plan.lineas.filter(l => l.factura_id === ESTA), libres = plan.lineas.filter(l => !l.vinculado);
             const ver = plan.lineas.length <= 6 ? plan.lineas : [...new Set([...propia, ...plan.lineas.filter(l => l.vinculado).slice(-2), ...libres.slice(0, 3)])];
             box.innerHTML = `<div class="fw-semibold mb-2">Total del contrato ${L(plan.total)} · <span class="text-success">Pagado ${L(plan.pagado)}</span>`
                 + (plan.facturado > 0 ? ` · Facturado por cobrar ${L(plan.facturado)}` : '') + ` · <span class="text-danger">Falta cobrar ${L(plan.total - plan.pagado)}</span></div>`
                 + ver.map(l => `<label class="d-flex gap-2 align-items-start py-1 border-top">`
-                    + (ligar ? `<input type="radio" class="form-check-input mt-1" name="plan_linea" value="${l.id}" ${l.vinculado ? 'disabled' : ''}>` : '')
+                    + (ligar ? `<input type="radio" class="form-check-input mt-1" name="plan_linea" value="${l.id}" ${l === marcada ? 'checked' : l.vinculado ? 'disabled' : ''}>` : '')
                     + `<span class="flex-grow-1">${esc(l.concepto)}${l.factura_id === ESTA ? ' <span class="badge bg-primary">Esta factura</span>' : ''}<br>${estado(l)}</span><strong class="text-nowrap">${L(l.total)}</strong></label>`).join('')
-                + (ligar ? `<label class="d-flex gap-2 align-items-start py-1 border-top"><input type="radio" class="form-check-input mt-1" name="plan_linea" value="" checked><span>Ninguno: no ligar al plan</span></label>
-                    <div class="text-muted mt-1">Esta factura no está ligada a ningún pago: marcá cuál cubre y guardá.</div>` : '');
+                + (ligar ? `<label class="d-flex gap-2 align-items-start py-1 border-top"><input type="radio" class="form-check-input mt-1" name="plan_linea" value="" ${marcada ? '' : 'checked'}><span>Ninguno: no ligar al plan</span></label>
+                    <div class="text-muted mt-1">Marcá el pago que cubre esta factura y guardá. Los pagos ya cobrados con otro documento no se pueden elegir.</div>` : '');
         }
         selC.addEventListener('change', pintar);
         pintar();

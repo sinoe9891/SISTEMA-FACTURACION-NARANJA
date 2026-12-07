@@ -2810,6 +2810,25 @@ suite('Recibos con banco, PDF, recordatorios del plan y envío de recibos por co
     $gf = $c->get('generar_factura', ['contrato_id' => $fctr, 'plan_linea' => $linF]);
     check('«Emitir su factura» lleva la línea del plan al formulario', sinErroresPhp($gf['body']) && str_contains($gf['body'], 'name="plan_linea" value="' . $linF . '"'), errorPhp($gf['body']));
 
+    // Al editar la factura se puede mover a otro pago del plan o quitarla
+    if ($fid) {
+        $antes = $pdo->query("SELECT * FROM facturas WHERE id = $fid")->fetch(PDO::FETCH_ASSOC);
+        $items = $pdo->query("SELECT * FROM factura_items_receptor WHERE factura_id = $fid")->fetchAll(PDO::FETCH_ASSOC);
+        $c->post('includes/contrato_plan_accion.php', ['accion' => 'guardar', 'contrato_id' => $fctr, 'con_isv' => '1', 'lineas' => json_encode([
+            ['id' => $linF, 'tipo' => 'cuota', 'concepto' => 'QA cuota facturable', 'fecha' => date('Y-m-d'), 'monto' => 100],
+            ['tipo' => 'cuota', 'concepto' => 'QA otra cuota', 'fecha' => date('Y-m-d'), 'monto' => 100]])]);
+        $lin2 = (int)$f("SELECT id FROM contratos_plan WHERE contrato_id = $fctr AND id <> $linF");
+        $form = ['factura_id' => $fid, 'receptor_id' => $antes['receptor_id'], 'contrato_id' => $fctr, 'fecha_emision' => date('Y-m-d\TH:i', strtotime($antes['fecha_emision'])),
+            'condicion_pago' => $antes['condicion_pago'], 'estado' => 'emitida', 'motivo' => 'QA', 'usuario_autoriza' => 'qa.admin@local.test', 'clave_autoriza' => QA_PASS];
+        foreach ($items as $n => $i) $form += ["productos[$n][id]" => $i['producto_id'], "productos[$n][cantidad]" => $i['cantidad'], "productos[$n][precio_unitario]" => $i['precio_unitario'], "productos[$n][descripcion_html]" => (string)$i['descripcion_html']];
+        $pg = $c->get('editar_factura', ['id' => $fid]);
+        check('Editar factura muestra el plan de pagos del contrato', sinErroresPhp($pg['body']) && str_contains($pg['body'], 'id="bloquePlan"') && str_contains($pg['body'], 'QA otra cuota'), errorPhp($pg['body']));
+        $r = $c->post('guardar_factura_editada.php', $form + ['plan_linea' => $lin2]);
+        check('al editar se mueve la factura a otro pago del plan', (int)$f("SELECT factura_id FROM contratos_plan WHERE id = $lin2") === $fid && !(int)$f("SELECT factura_id FROM contratos_plan WHERE id = $linF"), substr(strip_tags($r['body']), 0, 200));
+        $r = $c->post('guardar_factura_editada.php', $form + ['plan_linea' => '']);
+        check('…y con «Ninguno» se desliga del plan', !(int)$f("SELECT COUNT(*) FROM contratos_plan WHERE factura_id = $fid"), substr(strip_tags($r['body']), 0, 200));
+    }
+
     // limpieza
     foreach ([$cobroRec, $cobroRecibo] as $cb) if ($cb) $c->post('cobro_accion.php', ['accion' => 'eliminar', 'id' => $cb]);
     $pdo->exec("DELETE FROM contratos_plan WHERE contrato_id IN ($ctr, $fctr)");
