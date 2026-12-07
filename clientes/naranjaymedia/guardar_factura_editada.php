@@ -380,6 +380,14 @@ try {
 		invDescontarFactura($pdo, $cliente_factura, (int)$factura_id, (int)$factura['establecimiento_id'], (int)$usuario_id);
 	}
 
+	// Pago del plan marcado al editar (solo si la factura no cubría ya uno)
+	if ($es_admin && $contratoId && (int)($_POST['plan_linea'] ?? 0)) {
+		require_once '../../includes/contrato_plan.php';
+		$ya = $pdo->prepare("SELECT COUNT(*) FROM contratos_plan WHERE cliente_id = ? AND factura_id = ?");
+		$ya->execute([(int)$cliente_factura, (int)$factura_id]);
+		if (!$ya->fetchColumn()) planVincular($pdo, (int)$cliente_factura, (int)$_POST['plan_linea'], 'factura', (int)$factura_id);
+	}
+
 	require_once '../../includes/factura_notas.php';
 	facturaGuardarNotas($pdo, (int)$cliente_factura, (int)$factura_id, $_POST);
  facturaGuardarSubsanacion($pdo, (int)$cliente_factura, (int)$factura_id, $_POST);

@@ -91,18 +91,7 @@ if ($get_receptor_id)
     $contratos_iniciales = array_values(array_filter($contratosFactura, fn($c) => in_array($get_receptor_id, $c['receptores'], true)));
 
 // Plan de pagos de esos contratos: al elegir uno se ve cuánto va pagado y qué pago cubre esta factura
-require_once '../../includes/contrato_plan.php';
-$planesFactura = [];
-foreach ($contratosFactura as $c) {
-    $ls = planLineas($pdo, (int)$cliente_id, (int)$c['id']);
-    if (!$ls) continue;
-    $res = planResumen($ls);
-    // «Con factura»: la línea ya tiene su factura (directa o por el anticipo aplicado). Un anticipo sin factura no cuenta
-    $conFactura = array_filter($ls, fn($l) => $l['vinculado'] && ($l['factura_id'] || $l['anticipo_factura_id']));
-    $planesFactura[$c['id']] = ['total' => $res['total'], 'pagado' => $res['cobrado'], 'facturado' => $res['facturado'], 'hayFactura' => (bool)$conFactura,
-        'lineas' => array_map(fn($l) => ['id' => (int)$l['id'], 'concepto' => $l['concepto'], 'fecha' => $l['fecha'], 'monto' => (float)$l['monto'], 'total' => (float)$l['total'],
-            'estado' => $l['estado'], 'cobro' => $l['cobro'], 'vinculado' => $l['vinculado']], $ls)];
-}
+$planesFactura = facturaPlanes($pdo, (int)$cliente_id, $contratosFactura);
 
 // Gastos pagados por la empresa que se le cobran al cliente (p. ej. su hosting): aviso al elegir el cliente
 require_once '../../includes/gastos_cobrar.php';

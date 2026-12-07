@@ -36,6 +36,24 @@ function facturaContratosDisponibles(PDO $pdo, int $cid): array
     return array_values($out);
 }
 
+/** Plan de pagos de cada contrato (los que tienen), para el resumen en Factura nueva y Editar factura. */
+function facturaPlanes(PDO $pdo, int $cid, array $contratos): array
+{
+    require_once __DIR__ . '/contrato_plan.php';
+    $planes = [];
+    foreach ($contratos as $c) {
+        $ls = planLineas($pdo, $cid, (int)$c['id']);
+        if (!$ls) continue;
+        $res = planResumen($ls);
+        // «Con factura»: la línea ya tiene su factura (directa o por el anticipo aplicado). Un anticipo sin factura no cuenta
+        $conFactura = array_filter($ls, fn($l) => $l['vinculado'] && ($l['factura_id'] || $l['anticipo_factura_id']));
+        $planes[$c['id']] = ['total' => $res['total'], 'pagado' => $res['cobrado'], 'facturado' => $res['facturado'], 'hayFactura' => (bool)$conFactura,
+            'lineas' => array_map(fn($l) => ['id' => (int)$l['id'], 'concepto' => $l['concepto'], 'fecha' => $l['fecha'], 'monto' => (float)$l['monto'], 'total' => (float)$l['total'],
+                'estado' => $l['estado'], 'cobro' => $l['cobro'], 'vinculado' => $l['vinculado'], 'factura_id' => (int)($l['factura_id'] ?: $l['anticipo_factura_id'])], $ls)];
+    }
+    return $planes;
+}
+
 /** Se ejecuta dentro de la transacción de edición, antes de modificar la factura. */
 function facturaValidarCambioContrato(PDO $pdo, array $factura, ?int $contratoId, int $receptorId): void
 {
