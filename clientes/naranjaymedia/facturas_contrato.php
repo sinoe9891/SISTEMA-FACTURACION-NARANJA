@@ -7,6 +7,7 @@ require_once '../../includes/cuentas.php';
 require_once '../../includes/anticipos.php';
 require_once '../../includes/contrato_plan.php';
 require_once '../../includes/firmantes.php';
+require_once '../../includes/contrato_documentos.php';
 require_once '../../includes/templates/header.php';
 
 $cliente_id  = (int)(USUARIO_ROL === 'superadmin'
@@ -161,6 +162,8 @@ $hayPlan = planDisponible($pdo);
 $plan = $hayPlan ? planLineas($pdo, $cliente_id, $contrato_id) : [];
 $planRes = planResumen($plan);
 $puedePlan = in_array(USUARIO_ROL, ['admin', 'superadmin', 'facturador'], true);
+$hayDocs = ctrDocsDisponible($pdo);
+$docsContrato = $hayDocs ? ctrDocsLista($pdo, $cliente_id, $contrato_id) : [];
 // Recordatorios por correo de cada pago del plan (el último enviado o programado)
 $recordados = [];
 if ($plan && $pdo->query("SHOW TABLES LIKE 'cobros_programados_plan'")->fetchColumn()) {
@@ -943,6 +946,99 @@ $estadoIco = ['activo' => '✅', 'pausado' => '⏸', 'cancelado' => '❌', 'venc
             </div>
         </div>
     </div>
+
+    <!-- Documentos del contrato (orden de compra, anexos…) -->
+    <?php if ($hayDocs): ?>
+        <div class="fc-card" id="docsContrato">
+            <div class="fc-card-hdr">
+                <span class="fc-card-title"><i class="bi bi-paperclip text-primary"></i> Documentos del contrato
+                    <?php if ($docsContrato): ?><small class="text-muted fw-normal"><?= count($docsContrato) ?></small><?php endif; ?></span>
+                <?php if ($puedePlan): ?><button class="btn btn-sm btn-outline-primary" id="btnDocNuevo"><i class="bi bi-plus-lg me-1"></i>Agregar documento</button><?php endif; ?>
+            </div>
+            <?php if (!$docsContrato): ?>
+                <div class="fc-card-body text-muted small">Aún no hay documentos. Agregá la orden de compra, la propuesta firmada u otros anexos: al enviar por correo las facturas, recibos o avisos de este contrato, se ofrecen para mandarlos junto con ellos.</div>
+            <?php else: ?>
+                <div class="table-responsive"><table class="table table-sm align-middle mb-0">
+                    <tbody>
+                    <?php foreach ($docsContrato as $dc): $extDc = strtolower(pathinfo($dc['archivo'], PATHINFO_EXTENSION)); ?>
+                        <tr>
+                            <td style="width:34px" class="ps-3"><i class="bi <?= in_array($extDc, ['jpg', 'jpeg', 'png', 'webp']) ? 'bi-file-earmark-image' : ($extDc === 'pdf' ? 'bi-file-earmark-pdf text-danger' : 'bi-file-earmark-text') ?> fs-5"></i></td>
+                            <td><a href="includes/contrato_documento_accion.php?ver=<?= (int)$dc['id'] ?>" target="_blank" class="fw-semibold text-decoration-none"><?= htmlspecialchars($dc['nombre']) ?></a>
+                                <div class="small text-muted"><?= htmlspecialchars((string)$dc['archivo_nombre']) ?> · <?= $dc['tamano'] >= 1048576 ? number_format($dc['tamano'] / 1048576, 1) . ' MB' : max(1, round($dc['tamano'] / 1024)) . ' KB' ?> · <?= date('d/m/Y', strtotime($dc['creado_en'])) ?>
+                                    <?php if (!$dc['adjuntar_por_defecto']): ?> · <span title="Hay que marcarlo a mano al armar un correo">no se marca automáticamente</span><?php endif; ?></div>
+                                <?php if ($dc['notas']): ?><div class="small"><?= htmlspecialchars($dc['notas']) ?></div><?php endif; ?></td>
+                            <td class="text-end text-nowrap pe-3">
+                                <a class="btn btn-sm btn-outline-secondary" href="includes/contrato_documento_accion.php?ver=<?= (int)$dc['id'] ?>" target="_blank" title="Ver"><i class="bi bi-eye"></i></a>
+                                <?php if ($puedePlan): ?>
+                                    <button class="btn btn-sm btn-outline-primary btn-doc-editar" data-id="<?= (int)$dc['id'] ?>" data-nombre="<?= htmlspecialchars($dc['nombre'], ENT_QUOTES) ?>" data-notas="<?= htmlspecialchars((string)$dc['notas'], ENT_QUOTES) ?>" data-defecto="<?= (int)$dc['adjuntar_por_defecto'] ?>" title="Editar"><i class="bi bi-pencil"></i></button>
+                                    <button class="btn btn-sm btn-outline-danger btn-doc-borrar" data-id="<?= (int)$dc['id'] ?>" data-nombre="<?= htmlspecialchars($dc['nombre'], ENT_QUOTES) ?>" title="Eliminar"><i class="bi bi-trash"></i></button>
+                                <?php endif; ?>
+                            </td>
+                        </tr>
+                    <?php endforeach; ?>
+                    </tbody>
+                </table></div>
+            <?php endif; ?>
+        </div>
+        <?php if ($puedePlan): ?>
+        <script>
+        (function () {
+            const URL_DOC = 'includes/contrato_documento_accion.php', CONTRATO = <?= (int)$contrato_id ?>;
+            const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+            async function formulario(d) {
+                const edit = !!d.id;
+                const r = await Swal.fire({
+                    title: edit ? 'Editar documento' : 'Agregar documento al contrato', width: 560, showCancelButton: true, confirmButtonText: 'Guardar', cancelButtonText: 'Cancelar', focusConfirm: false,
+                    html: `<div class="text-start">
+                        <label class="form-label small mb-1">Archivo ${edit ? '<span class="text-muted">(dejalo vacío para conservar el actual)</span>' : '*'}</label>
+                        <div id="dcZona" class="border border-2 rounded p-3 text-center mb-2" style="border-style:dashed!important;cursor:pointer;background:#f8fafc">
+                            <i class="bi bi-cloud-arrow-up fs-3 text-primary"></i><div class="small" id="dcTxt">Arrastrá el archivo aquí o hacé clic para elegirlo</div>
+                            <div class="text-muted" style="font-size:.72rem">PDF, Word, Excel o imagen · hasta 10 MB</div>
+                            <input type="file" id="dcArchivo" class="d-none" accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png,.webp"></div>
+                        <label class="form-label small mb-1">Nombre del documento *</label>
+                        <input id="dcNombre" class="form-control form-control-sm mb-2" maxlength="150" value="${esc(d.nombre || '')}" placeholder="Ej: Orden de compra 4500188155">
+                        <label class="form-label small mb-1">Nota <span class="text-muted">(opcional)</span></label>
+                        <input id="dcNotas" class="form-control form-control-sm mb-2" maxlength="255" value="${esc(d.notas || '')}">
+                        <div class="form-check"><input class="form-check-input" type="checkbox" id="dcDefecto" ${d.defecto === undefined || +d.defecto ? 'checked' : ''}>
+                            <label class="form-check-label small" for="dcDefecto">Marcarlo automáticamente al armar el correo de cobro</label></div></div>`,
+                    didOpen: () => {
+                        const zona = document.getElementById('dcZona'), inp = document.getElementById('dcArchivo'), txt = document.getElementById('dcTxt'), nom = document.getElementById('dcNombre');
+                        const elegido = f => { txt.innerHTML = '<strong>' + esc(f.name) + '</strong>'; if (!nom.value.trim()) nom.value = f.name.replace(/\.[^.]+$/, ''); };
+                        zona.addEventListener('click', () => inp.click());
+                        inp.addEventListener('change', () => inp.files[0] && elegido(inp.files[0]));
+                        ['dragover', 'dragenter'].forEach(ev => zona.addEventListener(ev, e => { e.preventDefault(); zona.style.background = '#e0f2fe'; }));
+                        ['dragleave', 'drop'].forEach(ev => zona.addEventListener(ev, e => { e.preventDefault(); zona.style.background = '#f8fafc'; }));
+                        zona.addEventListener('drop', e => { if (e.dataTransfer.files[0]) { inp.files = e.dataTransfer.files; elegido(inp.files[0]); } });
+                    },
+                    preConfirm: () => {
+                        const f = document.getElementById('dcArchivo').files[0], nombre = document.getElementById('dcNombre').value.trim();
+                        if (!edit && !f) return Swal.showValidationMessage('Elegí el archivo.');
+                        if (!nombre) return Swal.showValidationMessage('Escribí el nombre del documento.');
+                        const fd = new FormData();
+                        fd.append('accion', 'guardar'); fd.append('contrato_id', CONTRATO); if (edit) fd.append('id', d.id);
+                        fd.append('nombre', nombre); fd.append('notas', document.getElementById('dcNotas').value);
+                        if (document.getElementById('dcDefecto').checked) fd.append('adjuntar_por_defecto', '1');
+                        if (f) fd.append('archivo', f);
+                        return fetch(URL_DOC, { method: 'POST', body: fd }).then(x => x.json()).then(j => { if (!j.success) throw new Error(j.error || 'No se pudo guardar.'); return j; })
+                            .catch(err => Swal.showValidationMessage(err.message));
+                    }
+                });
+                if (r.isConfirmed && r.value) { await Swal.fire({ icon: 'success', title: r.value.message, timer: 1300, showConfirmButton: false }); location.reload(); }
+            }
+            document.getElementById('btnDocNuevo')?.addEventListener('click', () => formulario({}));
+            document.querySelectorAll('.btn-doc-editar').forEach(b => b.addEventListener('click', () => formulario({ id: b.dataset.id, nombre: b.dataset.nombre, notas: b.dataset.notas, defecto: b.dataset.defecto })));
+            document.querySelectorAll('.btn-doc-borrar').forEach(b => b.addEventListener('click', async () => {
+                const r = await Swal.fire({ icon: 'warning', title: '¿Eliminar «' + b.dataset.nombre + '»?', text: 'Se quita del contrato. Los correos ya programados o enviados conservan su copia.', showCancelButton: true, confirmButtonText: 'Sí, eliminar', cancelButtonText: 'Cancelar', confirmButtonColor: '#dc2626' });
+                if (!r.isConfirmed) return;
+                const fd = new FormData(); fd.append('accion', 'eliminar'); fd.append('id', b.dataset.id);
+                const j = await fetch(URL_DOC, { method: 'POST', body: fd }).then(x => x.json()).catch(() => ({ success: false, error: 'Error de conexión.' }));
+                if (!j.success) return Swal.fire('No se pudo', j.error || '', 'error');
+                await Swal.fire({ icon: 'success', title: j.message, timer: 1500, showConfirmButton: false }); location.reload();
+            }));
+        })();
+        </script>
+        <?php endif; ?>
+    <?php endif; ?>
 
     <!-- Plan de pagos acordado -->
     <?php if ($hayPlan): ?>

@@ -489,6 +489,12 @@ function cobroCrear(PDO $pdo, int $cid, int $uid, array $d, callable $renderPdf,
             $insD->execute([$id, $doc['id'], $doc['nombre'], $archivo]);
         }
     }
+    // Documentos del contrato (orden de compra, anexos…): viajan junto con las facturas, recibos o avisos
+    if ($lista('contrato_doc_ids')) {
+        require_once __DIR__ . '/contrato_documentos.php';
+        if (!cobroExtrasTabla($pdo)) throw new Exception("Falta instalar sql/migraciones/2026-11-29_cobros_archivos_extra.sql.");
+        ctrDocsAdjuntarACobro($pdo, $cid, $rid, $id, $lista('contrato_doc_ids'), $dir);
+    }
     // Archivos extra subidos por quien arma el correo (reporte, hoja de Excel, Word…)
     if (!empty($d['extras_archivos'])) cobroExtrasGuardar($pdo, $cid, $id, $d['extras_archivos']);
     // Pagos del plan que se recuerdan (para mostrar en el plan que ya se avisó)

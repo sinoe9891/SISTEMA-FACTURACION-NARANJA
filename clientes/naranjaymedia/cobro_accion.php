@@ -172,7 +172,8 @@ try {
             [$bg, $fg, $txt] = docSemaforo($d);
             return ['id' => (int)$d['id'], 'nombre' => $d['nombre'], 'vence' => $d['fecha_vencimiento'], 'estado' => $d['estado'], 'defecto' => (int)$d['adjuntar_por_defecto'], 'bg' => $bg, 'fg' => $fg, 'txt' => $txt];
         }, docsLista($pdo, $cid));
-        echo json_encode(['success' => true, 'cliente' => $cli, 'facturas' => $facturas, 'recibos' => $recibos, 'plan' => $plan, 'contratos' => $contratosCli, 'contactos' => $contactos, 'contrato_programa' => (object)$contratoPrograma, 'documentos' => $documentos], JSON_UNESCAPED_UNICODE);
+        require_once '../../includes/contrato_documentos.php';
+        echo json_encode(['success' => true, 'cliente' => $cli, 'facturas' => $facturas, 'recibos' => $recibos, 'plan' => $plan, 'contratos' => $contratosCli, 'contactos' => $contactos, 'contrato_programa' => (object)$contratoPrograma, 'documentos' => $documentos, 'contrato_docs' => ctrDocsPorReceptor($pdo, $cid, $rid)], JSON_UNESCAPED_UNICODE);
         exit;
     }
 

@@ -173,6 +173,10 @@ require_once '../../includes/templates/header.php';
                     <label class="form-label mb-1"><i class="bi bi-paperclip"></i> Documentos de la empresa a adjuntar <span class="small fw-normal text-muted">(<a href="configuracion_documentos" target="_blank">administrar</a>)</span></label>
                     <div id="cDocs" class="d-flex flex-wrap gap-2"></div><div class="form-text">El correo mencionará automáticamente los documentos seleccionados en un párrafo de respaldo administrativo y tributario (excepto en envío de recibos). Puedes revisarlo en Vista previa.</div>
                 </div>
+                <div class="col-12" data-bloque-ctrdocs hidden>
+                    <label class="form-label mb-1"><i class="bi bi-file-earmark-text"></i> Documentos del contrato a adjuntar <span class="small fw-normal text-muted">(se administran en la ficha de cada contrato)</span></label>
+                    <div id="cCtrDocs" class="d-flex flex-wrap gap-2"></div><div class="form-text">Orden de compra, propuesta firmada u otros anexos del contrato de lo que marcaste arriba. Van adjuntos junto con las facturas, recibos o avisos; desmarcá los que no quieras mandar esta vez.</div>
+                </div>
                 <div class="col-12">
                     <label class="form-label mb-1"><i class="bi bi-file-earmark-arrow-up"></i> Archivos extra (opcional)</label>
                     <input class="form-control" type="file" name="extras[]" id="cExtras" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.csv,.jpg,.jpeg,.png,.webp">
@@ -490,6 +494,27 @@ require_once '../../includes/templates/header.php';
         if (e.target.checked && d && d.estado === 'vencido') Swal.fire('Documento vencido', '«' + d.nombre + '» está vencido. Súbelo renovado en Documentos de la empresa o desmárcalo.', 'warning');
     });
     const docsMarcados = () => [...document.querySelectorAll('#cDocs input:checked')].map(i => i.value);
+
+    // Documentos del contrato (orden de compra, anexos…): se ofrecen los de los contratos de lo que está marcado
+    let ctrDocs = [];
+    function pintarCtrDocs(reiniciar) {
+        const cont = document.getElementById('cCtrDocs'), blq = document.querySelector('[data-bloque-ctrdocs]');
+        if (!cont) return;
+        const marcadas = [...(tablaActiva() || $tb).querySelectorAll('input[type=checkbox]:checked'), ...(esCombo() && $plan ? $plan.querySelectorAll('input[type=checkbox]:checked') : [])];
+        const ks = new Set(marcadas.map(i => +i.dataset.contrato).filter(Boolean));
+        const lista = ctrDocs.filter(d => ks.has(d.contrato_id));
+        const vistos = new Set([...cont.querySelectorAll('input')].map(i => +i.value)), activos = new Set([...cont.querySelectorAll('input:checked')].map(i => +i.value));
+        blq.hidden = !lista.length;
+        cont.innerHTML = lista.map(d => {
+            const on = reiniciar || !vistos.has(d.id) ? !!d.defecto : activos.has(d.id);
+            return `<label class="border rounded px-2 py-1 small d-flex align-items-center gap-2" style="cursor:pointer" title="Contrato #${d.contrato_id} · ${esc(d.contrato || '')}">
+                <input class="form-check-input m-0" type="checkbox" name="contrato_doc_ids[]" value="${d.id}" data-nombre="${esc(d.nombre + '.' + d.ext)}" ${on ? 'checked' : ''}>
+                <i class="bi bi-file-earmark-text text-primary"></i><span>${esc(d.nombre)}</span><span class="badge text-bg-light border">#${d.contrato_id}</span></label>`;
+        }).join('');
+    }
+    const ctrDocsNombres = () => [...document.querySelectorAll('#cCtrDocs input:checked')].map(i => i.dataset.nombre);
+    [$tb, $rec, $plan].forEach(t => t?.addEventListener('change', () => pintarCtrDocs(false)));
+    $tipo?.addEventListener('change', () => pintarCtrDocs(false));
     const marcarInicial = f => pre.ids.length ? pre.ids.includes(+f.id) : (pre.contrato ? f.contrato_id == pre.contrato && f.saldo > 0 : f.saldo > 0);
     const seleccionadas = () => [...(tablaActiva() || $tb).querySelectorAll('input[type=checkbox]:checked'), ...(esCombo() && $plan ? $plan.querySelectorAll('input[type=checkbox]:checked') : [])].map(i => i.value);
     // Fecha de envío: si las facturas marcadas ya tienen fecha de pago se programa ese mismo día a las 8:00 a. m.
@@ -582,7 +607,7 @@ require_once '../../includes/templates/header.php';
             const nombreContrato = new Map((d.contratos || []).map(c => [+c.id, c.nombre]));
             if ($rec) {
                 $rec.innerHTML = (d.recibos || []).length ? d.recibos.map(r => `<tr data-fuera="${enContexto(r) || pre.recibos.includes(+r.id) || pre.anticipos.includes(+r.id) ? 0 : 1}">
-                <td><input class="form-check-input" type="checkbox" name="${r.anticipo ? 'anticipo_ids[]' : 'recibo_ids[]'}" value="${r.id}" data-ant="${r.anticipo ? 1 : 0}" ${(r.anticipo ? pre.anticipos : pre.recibos).includes(+r.id) ? 'checked' : ''}></td>
+                <td><input class="form-check-input" type="checkbox" name="${r.anticipo ? 'anticipo_ids[]' : 'recibo_ids[]'}" value="${r.id}" data-contrato="${r.contrato_id || ''}" data-ant="${r.anticipo ? 1 : 0}" ${(r.anticipo ? pre.anticipos : pre.recibos).includes(+r.id) ? 'checked' : ''}></td>
                 <td class="font-monospace small"><a href="recibo_pdf?${r.anticipo ? 'anticipo' : 'id'}=${r.id}" target="_blank">${r.anticipo ? r.numero_recibo : String(r.numero_recibo).padStart(5, '0')}</a>${r.anticipo ? '<div class="text-muted" style="font-size:.7rem">Anticipo</div>' : ''}</td>
                 <td class="small text-nowrap">${r.fecha.split('-').reverse().join('/')}</td>
                 <td class="small"><a href="facturas_contrato?contrato_id=${r.contrato_id}" target="_blank" title="${esc(nombreContrato.get(+r.contrato_id) || '')}">#${r.contrato_id}</a></td>
@@ -594,7 +619,7 @@ require_once '../../includes/templates/header.php';
                 const dd = -l.dias, txt = l.estado === 'facturado' ? 'Facturado, por cobrar' : (l.dias > 0 ? `Vencido hace ${l.dias} d` : (dd === 0 ? 'Vence hoy' : `En ${dd} d`));
                 const [bg, fg] = SEM[l.estado] || (dd <= 3 ? ['#ffedd5', '#9a3412'] : dd <= 7 ? ['#fef9c3', '#854d0e'] : ['#f1f5f9', '#475569']);
                 const marcar = pre.plan.length ? pre.plan.includes(l.id) : (pre.recibos.length ? false : l.dias > -30);
-                return `<tr><td><input class="form-check-input" type="checkbox" name="plan_ids[]" value="${l.id}" data-dias="${l.dias}" ${marcar ? 'checked' : ''}></td>
+                return `<tr><td><input class="form-check-input" type="checkbox" name="plan_ids[]" value="${l.id}" data-contrato="${l.contrato_id || ''}" data-dias="${l.dias}" ${marcar ? 'checked' : ''}></td>
                 <td class="small text-nowrap">${l.fecha.split('-').reverse().join('/')}</td><td class="small">${esc(l.concepto)}</td>
                 <td class="small"><a href="facturas_contrato?contrato_id=${l.contrato_id}" target="_blank">#${l.contrato_id}</a></td>
                 <td class="app-num">${L(l.total)}</td><td><span class="badge rounded-pill" style="background:${bg};color:${fg}">${txt}</span></td></tr>`;
@@ -610,6 +635,8 @@ require_once '../../includes/templates/header.php';
             }
             docs = d.documentos || [];
             pintarDocs(true);
+            ctrDocs = d.contrato_docs || [];
+            pintarCtrDocs(true);
             pre = { ids: [], contrato: 0, recibos: [], plan: [], anticipos: [] };
             resumen();
             if (form) llenarCc();
@@ -662,7 +689,7 @@ require_once '../../includes/templates/header.php';
         if (!fd.get('receptor_id') || !seleccionadas().length) return Swal.fire('Faltan datos', 'Elige el cliente y al menos ' + (esCombo() ? 'un recibo o un pago pendiente' : { facturas: 'una factura', recibos: 'un recibo', plan: 'un pago del plan' }[bloque()]) + '.', 'info');
         if (modo === 'ahora') {
             const nd = docsMarcados().length;
-            const ok = await Swal.fire({ title: '¿Enviar ahora al cliente?', text: 'Se enviará a ' + fd.get('para') + ' con ' + seleccionadas().length + ' ' + ({ facturas: 'factura(s) adjunta(s)', recibos: 'recibo(s) adjunto(s)', plan: 'pago(s) del plan' }[bloque()]) + (nd ? ' y ' + nd + ' documento(s) de la empresa' : '') + (document.getElementById('cExtras').files.length ? ' y ' + document.getElementById('cExtras').files.length + ' archivo(s) extra' : '') + '.', icon: 'question', showCancelButton: true, confirmButtonText: 'Enviar', cancelButtonText: 'Cancelar' });
+            const ok = await Swal.fire({ title: '¿Enviar ahora al cliente?', text: 'Se enviará a ' + fd.get('para') + ' con ' + seleccionadas().length + ' ' + ({ facturas: 'factura(s) adjunta(s)', recibos: 'recibo(s) adjunto(s)', plan: 'pago(s) del plan' }[bloque()]) + (nd ? ' y ' + nd + ' documento(s) de la empresa' : '') + (ctrDocsNombres().length ? ' y ' + ctrDocsNombres().length + ' documento(s) del contrato' : '') + (document.getElementById('cExtras').files.length ? ' y ' + document.getElementById('cExtras').files.length + ' archivo(s) extra' : '') + '.', icon: 'question', showCancelButton: true, confirmButtonText: 'Enviar', cancelButtonText: 'Cancelar' });
             if (!ok.isConfirmed) return;
         }
         Swal.fire({ title: modo === 'programar' ? 'Generando PDF y programando…' : 'Generando PDF y enviando…', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
@@ -748,7 +775,7 @@ require_once '../../includes/templates/header.php';
     }
     document.getElementById('btnPrevia')?.addEventListener('click', () => previa({
         para: document.getElementById('cPara').value, cc: document.getElementById('cCc').value, asunto: document.getElementById('cAsunto').value,
-        tipo: $tipo.value, html: getMensaje('cMensaje'), receptor: $cli.value, extras: [...document.getElementById('cExtras').files].map(f => f.name), ids: bloque() === 'facturas' ? seleccionadas() : [], documentos: docsMarcados(),
+        tipo: $tipo.value, html: getMensaje('cMensaje'), receptor: $cli.value, extras: [...[...document.getElementById('cExtras').files].map(f => f.name), ...ctrDocsNombres()], ids: bloque() === 'facturas' ? seleccionadas() : [], documentos: docsMarcados(),
         recibos: bloque() === 'recibos' ? [...$rec.querySelectorAll('input[data-ant="0"]:checked')].map(i => i.value) : [],
         plan: bloque() === 'plan' || esCombo() ? [...$plan.querySelectorAll('input:checked')].map(i => i.value) : [],
         anticipos: bloque() === 'recibos' ? [...$rec.querySelectorAll('input[data-ant="1"]:checked')].map(i => i.value) : [],
