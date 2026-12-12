@@ -21,15 +21,15 @@ $filtros = ['tarjeta_cliente'=>mb_substr(trim((string)($_GET['tarjeta_cliente'] 
     'estado' => isset(GASTO_OP_ESTADOS[$_GET['estado'] ?? '']) ? $_GET['estado'] : '', 'moneda' => in_array($_GET['moneda'] ?? '', ['HNL', 'USD'], true) ? $_GET['moneda'] : '',
     'usuario' => $esAdmin ? (int)($_GET['usuario'] ?? 0) : 0, 'sin_archivo' => !empty($_GET['sin_archivo'])];
 
-$permitidos = $tipos = $clientes = $cuentasTodas = $lista = $tarjetas = $categorias = $responsables = [];
+$permitidos = $tipos = $tiposForm = $clientes = $cuentasTodas = $lista = $tarjetas = $categorias = $responsables = [];
 $porRevisar = 0;
 $tarjetasCliente = [];
 if ($instalado) {
     $permitidos = gastosOpPermitidos($pdo, $uid, USUARIO_ROL);
-    $tipos = gastosOpTipos($pdo, $cid);
+    $tipos = $tiposForm = gastosOpTipos($pdo, $cid);
     if ($pautaCliente) $tipos = array_values(array_filter($tipos, fn($t) => (int)$t['es_pauta']));
     $clientes = gastosOpCuentas($pdo, $cid, $permitidos);   // cuentas: cliente directo, programa o contrato rotativo
-    if ($pautaCliente) {
+    {
         $st = $pdo->prepare('SELECT receptor_id, nombre, ultimos FROM tarjetas_pauta_clientes WHERE cliente_id = ? ORDER BY nombre');
         $st->execute([$cid]);
         $receptoresPermitidos = array_column($clientes, 'receptor_id');
@@ -205,17 +205,22 @@ require_once '../../includes/templates/header.php';
 
 <!-- Registrar / ver / editar -->
 <div class="modal fade" id="mGasto" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog modal-lg modal-dialog-scrollable modal-fullscreen-md-down"><form class="modal-content" id="fGasto" novalidate><input type="hidden" name="pagador" value="<?= $pautaCliente ? 'cliente' : 'empresa' ?>">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable modal-fullscreen-md-down"><form class="modal-content" id="fGasto" novalidate>
         <div class="modal-header"><h5 class="modal-title"><i class="bi bi-clipboard2-plus me-1"></i> <span id="gTitulo"><?= $pautaCliente ? 'Registrar campaña' : 'Registrar gasto' ?></span></h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
         <div class="modal-body">
             <div id="gAviso"></div>
             <input type="hidden" name="accion" value="guardar"><input type="hidden" name="id">
             <fieldset id="gCampos"><div class="row g-2">
+                <div class="col-12"><label class="form-label d-block">¿Quién pagó? *</label>
+                    <div class="btn-group w-100" role="group" aria-label="Quién pagó">
+                        <input type="radio" class="btn-check" name="pagador" id="gPagEmp" value="empresa" <?= !$pautaCliente ? 'checked' : '' ?>><label class="btn btn-outline-primary" for="gPagEmp"><i class="bi bi-building me-1"></i> Naranja y Media (nuestra tarjeta o efectivo)</label>
+                        <input type="radio" class="btn-check" name="pagador" id="gPagCli" value="cliente" <?= $pautaCliente ? 'checked' : '' ?>><label class="btn btn-outline-primary" for="gPagCli"><i class="bi bi-credit-card me-1"></i> El cliente (con su tarjeta)</label></div>
+                    <div class="form-text" id="gPagAyuda"></div></div>
                 <div class="col-md-6"><label class="form-label">Cliente, programa o contrato *</label><select name="cuenta" class="form-select" required><option value="">— Elegir —</option>
                     <?php foreach (array_intersect(['Programas', 'Contratos con varias empresas', 'Clientes'], array_column($clientes, 'grupo')) as $gr): ?><optgroup label="<?= $e($gr) ?>">
                         <?php foreach ($clientes as $c): if ($c['grupo'] !== $gr) continue; ?><option value="<?= $c['clave'] ?>" data-receptor="<?= (int)$c['receptor_id'] ?>" data-empresas="<?= $e($c['empresas'] ?? '') ?>"><?= $e($c['nombre']) ?></option><?php endforeach; ?></optgroup><?php endforeach; ?></select></div>
-                <div class="col-md-6"><label class="form-label"><?= $pautaCliente ? 'Plataforma *' : 'Tipo de gasto *' ?></label><select name="tipo_id" class="form-select" required data-buscar><option value="">— Buscar o elegir —</option>
-                    <?php foreach ($tipos as $t): if (!(int)$t['activo']) continue; ?><option value="<?= (int)$t['id'] ?>" data-pauta="<?= (int)$t['es_pauta'] ?>"><?= $e($t['nombre']) ?></option><?php endforeach; ?>
+                <div class="col-md-6"><label class="form-label" id="gLblTipo">Tipo de gasto *</label><select name="tipo_id" class="form-select" required data-buscar><option value="">— Buscar o elegir —</option>
+                    <?php foreach ($tiposForm as $t): if (!(int)$t['activo']) continue; ?><option value="<?= (int)$t['id'] ?>" data-pauta="<?= (int)$t['es_pauta'] ?>"><?= $e($t['nombre']) ?></option><?php endforeach; ?>
                     <option value="__nuevo__">➕ Agregar tipo nuevo…</option></select></div>
                 <div class="col-12 g-empresas" hidden><div class="small text-muted"><i class="bi bi-arrow-repeat me-1"></i>Empresas de este contrato: <span></span>. A cuál se le cobra se decide al facturar.</div></div>
                 <div class="col-12 g-pauta" hidden><div class="row g-2 p-2 rounded-3" style="background:#f0f9ff;border:1px solid #bae6fd">
@@ -223,13 +228,12 @@ require_once '../../includes/templates/header.php';
                     <div class="col-6 col-md-3"><label class="form-label small mb-1">Inicio de la pauta *</label><input type="date" name="pauta_inicio" class="form-control form-control-sm"></div>
                     <div class="col-6 col-md-3"><label class="form-label small mb-1">Fin de la pauta *</label><input type="date" name="pauta_fin" class="form-control form-control-sm"><div class="form-text" id="gDiasPauta"></div></div>
                 </div></div>
-                <div class="col-12"><label class="form-label">Descripción *</label><input name="descripcion" class="form-control" maxlength="300" required placeholder="<?= $pautaCliente ? 'Ej.: Resultados de la campaña de octubre' : 'Ej.: Pauta Meta del 1 al 15 · combustible visita' ?>"></div>
-                <div class="col-6 col-md-3"><label class="form-label"><?= $pautaCliente ? 'Fecha del reporte *' : 'Fecha del gasto *' ?></label><input type="date" name="fecha" class="form-control" required max="<?= date('Y-m-d') ?>"></div>
+                <div class="col-12"><label class="form-label">Descripción *</label><input name="descripcion" class="form-control" maxlength="300" required placeholder="Ej.: Pauta Meta del 1 al 15 · combustible visita"></div>
+                <div class="col-6 col-md-3"><label class="form-label" id="gLblFecha">Fecha del gasto *</label><input type="date" name="fecha" class="form-control" required max="<?= date('Y-m-d') ?>"></div>
                 <div class="col-6 col-md-3"><label class="form-label">Moneda</label><select name="moneda" class="form-select"><option value="HNL">Lempiras (L)</option><option value="USD">Dólares (USD)</option></select></div>
-                <div class="col-6 col-md-3"><label class="form-label"><?= $pautaCliente ? 'Gasto ejecutado *' : 'Monto *' ?></label><input type="number" name="monto" class="form-control" step="0.01" min="<?= $pautaCliente ? 0 : 0.01 ?>" required></div>
+                <div class="col-6 col-md-3"><label class="form-label" id="gLblMonto">Monto *</label><input type="number" name="monto" class="form-control" step="0.01" min="0.01" required></div>
                 <div class="col-6 col-md-3 g-usd" hidden><label class="form-label">Tasa (L por USD)</label><input type="number" name="tasa_cambio" class="form-control" step="0.0001" min="1"><div class="form-text" id="gEnL"></div></div>
-<?php if ($pautaCliente): ?>
-<div class="col-12"><div class="border rounded-3 p-3 bg-light"><h6>Resultados de la campaña · registro manual</h6>
+<div class="col-12 g-cliente" <?= !$pautaCliente ? 'hidden' : '' ?>><div class="border rounded-3 p-3 bg-light"><h6>Resultados de la campaña · registro manual</h6>
 <p class="small text-muted">Un registro por campaña y período. Para actualizar sus cifras, edita el registro existente. Usa el mismo período y moneda para el presupuesto y lo ejecutado. Las métricas vacías quedan como «Sin registrar».</p>
 <div class="row g-2">
 <div class="col-12 col-md-6"><label class="form-label">Objetivo *</label><input name="pauta_objetivo" class="form-control" maxlength="120" placeholder="Ej.: Clientes potenciales" required></div>
@@ -239,21 +243,16 @@ require_once '../../includes/templates/header.php';
 <div class="col-6 col-md-3"><label class="form-label"><?= $etiqueta ?></label><input name="<?= $campo ?>" type="number" min="0" step="1" class="form-control" placeholder="Sin registrar"></div>
 <?php endforeach; ?>
 </div></div></div>
-<?php endif; ?>
-<?php if ($pautaCliente): ?>
-<div class="col-12"><label class="form-label" for="gTarjetaGuardada">Tarjeta guardada del cliente</label><select class="form-select" id="gTarjetaGuardada"><option value="">— Escribir otra tarjeta —</option></select><div class="form-text">Selecciona una referencia guardada para completar el nombre y los últimos cuatro dígitos de esta campaña.</div></div>
-<input type="hidden" name="metodo_pago" value="tarjeta"><input type="hidden" name="tarjeta_id" value="">
-<div class="col-md-8"><label class="form-label">Tarjeta del cliente · nombre de referencia *</label><input class="form-control" name="tarjeta_cliente_alias" maxlength="80" placeholder="Ej.: BAC · tarjeta de publicidad" required></div>
-<div class="col-md-4"><label class="form-label">Últimos 4 dígitos *</label><input class="form-control" name="tarjeta_cliente_ultimos" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required></div>
-<div class="col-12 small text-muted">Solo se guarda la referencia y los últimos cuatro dígitos, nunca el número completo ni el código de seguridad.</div>
-<?php else: ?>
-                <div class="col-md-6"><label class="form-label">Cómo se pagó</label><select name="metodo_pago" class="form-select"><?php foreach (GASTO_OP_METODOS as $k => $t): ?><option value="<?= $k ?>"><?= $t ?></option><?php endforeach; ?></select></div>
-                <div class="col-md-6 g-tarjeta"><label class="form-label">Tarjeta</label><select name="tarjeta_id" class="form-select"><option value="">— Sin especificar —</option>
+<div class="col-12 g-cliente" <?= !$pautaCliente ? 'hidden' : '' ?>><label class="form-label" for="gTarjetaGuardada">Tarjeta guardada del cliente</label><select class="form-select" id="gTarjetaGuardada"><option value="">— Escribir otra tarjeta —</option></select><div class="form-text">Selecciona una referencia guardada para completar el nombre y los últimos cuatro dígitos de esta campaña.</div></div>
+<div class="col-md-8 g-cliente" <?= !$pautaCliente ? 'hidden' : '' ?>><label class="form-label">Tarjeta del cliente · nombre de referencia *</label><input class="form-control" name="tarjeta_cliente_alias" maxlength="80" placeholder="Ej.: BAC · tarjeta de publicidad"></div>
+<div class="col-md-4 g-cliente" <?= !$pautaCliente ? 'hidden' : '' ?>><label class="form-label">Últimos 4 dígitos *</label><input class="form-control" name="tarjeta_cliente_ultimos" inputmode="numeric" pattern="[0-9]{4}" maxlength="4"></div>
+<div class="col-12 small text-muted g-cliente" <?= !$pautaCliente ? 'hidden' : '' ?>>Solo se guarda la referencia y los últimos cuatro dígitos, nunca el número completo ni el código de seguridad.</div>
+                <div class="col-md-6 g-empresa" <?= $pautaCliente ? 'hidden' : '' ?>><label class="form-label">Cómo se pagó</label><select name="metodo_pago" class="form-select"><?php foreach (GASTO_OP_METODOS as $k => $t): ?><option value="<?= $k ?>"><?= $t ?></option><?php endforeach; ?></select></div>
+                <div class="col-md-6 g-tarjeta g-empresa" <?= $pautaCliente ? 'hidden' : '' ?>><label class="form-label">Tarjeta</label><select name="tarjeta_id" class="form-select"><option value="">— Sin especificar —</option>
                     <?php foreach ($tarjetas as $t): ?><option value="<?= (int)$t['id'] ?>"><?= $e($t['banco'] . ' ' . strtoupper($t['tipo']) . ' •••• ' . $t['ultimos_digitos']) ?></option><?php endforeach; ?></select></div>
-<?php endif; ?>
                 <div class="col-md-6"><label class="form-label">Proveedor <span class="text-muted small">(opcional · búscalo o agrégalo)</span></label><?php $psId = 'gProveedor'; $psValor = ''; $psClase = 'form-select'; require '../../includes/templates/proveedor_select.php'; ?></div>
                 <div class="col-md-6"><label class="form-label">N.º de factura o recibo <span class="text-muted small">(opcional)</span></label><input name="factura_ref" class="form-control" maxlength="100"></div>
-                <div class="col-12" <?= $pautaCliente ? 'hidden' : '' ?>><div class="form-check"><input class="form-check-input" type="checkbox" name="cobrar_cliente" value="1" id="gCobrar" <?= !$pautaCliente ? 'checked' : '' ?>><label class="form-check-label" for="gCobrar">Se le cobra al cliente (al aprobarlo aparece al facturarle)</label></div></div>
+                <div class="col-12 g-empresa" <?= $pautaCliente ? 'hidden' : '' ?>><div class="form-check"><input class="form-check-input" type="checkbox" name="cobrar_cliente" value="1" id="gCobrar" <?= !$pautaCliente ? 'checked' : '' ?>><label class="form-check-label" for="gCobrar">Se le cobra al cliente (al aprobarlo aparece al facturarle)</label></div></div>
                 <div class="col-12"><label class="form-label">Notas <span class="text-muted small">(opcional)</span></label><textarea name="notas" class="form-control" rows="2" maxlength="3000"></textarea></div>
             </div></fieldset>
             <div class="border-top mt-3 pt-3">
@@ -416,7 +415,21 @@ require_once '../../includes/templates/header.php';
     fg.cuenta.addEventListener('change', () => {
         if (tarjetaGuardada) { fg.tarjeta_cliente_alias.value = ''; fg.tarjeta_cliente_ultimos.value = ''; actualizarTarjetas(); }
     });
+    const quienPago = () => fg.querySelector('[name=pagador]:checked')?.value === 'cliente' ? 'cliente' : 'empresa';
     const pintar = () => {
+        const cli = quienPago() === 'cliente';
+        fg.querySelectorAll('.g-cliente').forEach(x => x.hidden = !cli);
+        fg.querySelectorAll('.g-empresa').forEach(x => x.hidden = cli);
+        document.getElementById('gLblTipo').textContent = cli ? 'Plataforma *' : 'Tipo de gasto *';
+        document.getElementById('gLblFecha').textContent = cli ? 'Fecha del reporte *' : 'Fecha del gasto *';
+        document.getElementById('gLblMonto').textContent = cli ? 'Gasto ejecutado *' : 'Monto *';
+        fg.monto.min = cli ? 0 : 0.01;
+        fg.descripcion.placeholder = cli ? 'Ej.: Resultados de la campaña de octubre' : 'Ej.: Pauta Meta del 1 al 15 · combustible visita';
+        document.getElementById('gPagAyuda').textContent = cli
+            ? 'Se paga con la tarjeta del cliente: solo queda como registro de la campaña; no genera gasto ni cobro de la empresa.'
+            : 'Lo paga la empresa: queda por revisar, pasa a Gastos y se le puede cobrar al cliente.';
+        [...fg.tipo_id.options].forEach(o => { if (o.value && o.value !== '__nuevo__') o.hidden = (cli && o.dataset.pauta !== '1') || o.dataset.inactivo === '1' && !o.selected; });
+        if (cli && fg.tipo_id.selectedOptions[0]?.dataset.pauta === '0') fg.tipo_id.value = '';
         const oc = fg.cuenta.selectedOptions[0], emp = oc?.dataset.empresas || '';
         fg.querySelector('.g-empresas').hidden = !emp;
         fg.querySelector('.g-empresas span').textContent = emp;
@@ -434,6 +447,7 @@ require_once '../../includes/templates/header.php';
         document.getElementById('gDiasPauta').textContent = d > 0 ? d + ' día' + (d === 1 ? '' : 's') + ' de pauta' : '';
     };
     fg.addEventListener('input', pintar); fg.addEventListener('change', pintar);
+    fg.querySelectorAll('[name=pagador]').forEach(r => r.addEventListener('change', () => { if (!fg.id.value) fg.cobrar_cliente.checked = quienPago() === 'empresa'; }));
     // Alta rápida de un tipo de gasto
     fg.tipo_id.addEventListener('change', async () => {
         if (fg.tipo_id.value !== '__nuevo__') return;
@@ -461,21 +475,23 @@ require_once '../../includes/templates/header.php';
     const abrir = async id => {
         fg.reset(); fg.id.value = id || ''; arch.innerHTML = ''; document.getElementById('gAviso').innerHTML = '';
         document.getElementById('gBitWrap').hidden = true;
-        [...fg.tipo_id.options].forEach(o => o.hidden = o.dataset.inactivo === '1');
         let editable = true;
+        const pagInicial = <?= json_encode($pautaCliente ? 'cliente' : 'empresa') ?>;
+        fg.querySelector('[name=pagador][value=' + pagInicial + ']').checked = true;
         if (id) {
             const d = await fetch(`${ACC}?ver=${id}`).then(r => r.json());
             if (!d.success) return Swal.fire('No se pudo', d.error, 'error');
             const g = d.gasto;
+            fg.querySelector('[name=pagador][value=' + (g.pagador === 'cliente' ? 'cliente' : 'empresa') + ']').checked = true;
             fg.cuenta.value = g.contrato_id ? 'k:' + g.contrato_id : (g.programa_id ? 'p:' + g.programa_id : 'c:' + g.receptor_id);
             for (const k of ['tipo_id', 'fecha', 'descripcion', 'moneda', 'monto', 'tasa_cambio', 'metodo_pago', 'tarjeta_id', 'campana', 'pauta_inicio', 'pauta_fin', 'factura_ref', 'notas', 'tarjeta_cliente_alias', 'tarjeta_cliente_ultimos', 'pauta_objetivo', 'pauta_presupuesto', 'pauta_resultado_tipo', 'pauta_resultados', 'pauta_alcance', 'pauta_impresiones', 'pauta_clics'])
                 if (fg[k]) fg[k].value = g[k] ?? '';
-            [...fg.tipo_id.options].forEach(o => { if (o.value == g.tipo_id) o.hidden = false; });
+            [...fg.tipo_id.options].forEach(o => { if (o.value == g.tipo_id) o.dataset.inactivo = '0'; });
             fg.cobrar_cliente.checked = +g.cobrar_cliente === 1;
             if (window.proveedorSelectValor) proveedorSelectValor(document.getElementById('gProveedor'), g.proveedor || '');
             if (g.tipo_id && ![...fg.tipo_id.options].some(o => o.value == g.tipo_id)) { const o = new Option(g.tipo, g.tipo_id); o.dataset.pauta = g.es_pauta; fg.tipo_id.add(o, fg.tipo_id.options[1]); fg.tipo_id.value = String(g.tipo_id); }
             editable = g.puede_editar;
-            document.getElementById('gTitulo').textContent = (<?= $pautaCliente ? "'Campaña #'" : "'Gasto #'" ?>) + g.id + ' · ' + (g.contrato || (g.cliente + (g.programa ? ' → ' + g.programa : '')));
+            document.getElementById('gTitulo').textContent = (g.pagador === 'cliente' ? 'Campaña #' : 'Gasto #') + g.id + ' · ' + (g.contrato || (g.cliente + (g.programa ? ' → ' + g.programa : '')));
             const est = { pendiente: ['warning', 'Por revisar'], aprobado: ['success', 'Aprobado' + (g.revisado_por_nombre ? ' por ' + g.revisado_por_nombre : '') + (ES_ADMIN && g.gasto_id ? ' · Gastos N.º ' + g.gasto_id : '')], rechazado: ['danger', 'Rechazado: ' + (g.motivo_rechazo || '') + ' — corrígelo y guárdalo para enviarlo otra vez'] }[g.estado];
             document.getElementById('gAviso').innerHTML = `<div class="alert alert-${est[0]} py-2 small">${esc(est[1])}${g.registrado_por ? ' · Registrado por ' + esc(g.registrado_por) : ''}</div>`;
             pintarArchivos(d.archivos, true);
@@ -490,6 +506,7 @@ require_once '../../includes/templates/header.php';
             const at = document.getElementById('gAtendida'); if (at) at.hidden = !g.edicion_solicitud;
         } else {
             document.getElementById('gTitulo').textContent = <?= json_encode($pautaCliente ? 'Registrar pauta del cliente' : 'Registrar gasto') ?>;
+            fg.cobrar_cliente.checked = pagInicial === 'empresa';
             fg.fecha.value = new Date().toLocaleDateString('en-CA');
             if (window.proveedorSelectValor) proveedorSelectValor(document.getElementById('gProveedor'), '');
             const opc = fg.cuenta.querySelectorAll('option[value]:not([value=""])');
@@ -511,7 +528,7 @@ require_once '../../includes/templates/header.php';
         const fd = new FormData(fg);
         if (campos.disabled) fd.set('accion', 'archivos');
         else {
-            if (!fg.cuenta.value || !fg.tipo_id.value || !fg.descripcion.value.trim() || (fg.monto.value === '' || +fg.monto.value < <?= $pautaCliente ? 0 : 0.01 ?>) || !fg.fecha.value) return Swal.fire('Faltan datos', 'Cliente o programa, tipo, descripción, fecha y monto son obligatorios.', 'warning');
+            if (!fg.cuenta.value || !fg.tipo_id.value || !fg.descripcion.value.trim() || (fg.monto.value === '' || +fg.monto.value < (quienPago() === 'cliente' ? 0 : 0.01)) || !fg.fecha.value) return Swal.fire('Faltan datos', 'Cliente o programa, tipo, descripción, fecha y monto son obligatorios.', 'warning');
             if (!fg.querySelector('.g-pauta').hidden && (!fg.pauta_inicio.value || !fg.pauta_fin.value)) return Swal.fire('Fechas de la pauta', 'Escribe cuándo empieza y cuándo termina la pauta.', 'warning');
             if (!fg.id.value && !fg['archivos[]'].files.length) {
                 const r = await Swal.fire({ icon: 'question', title: '¿Sin comprobante?', text: 'Puedes adjuntarlo después, pero el gasto queda marcado «Sin comprobante».', showCancelButton: true, confirmButtonText: 'Guardar así', cancelButtonText: 'Adjuntar' });

@@ -42,8 +42,15 @@ suite('Pauta del cliente: métricas manuales, permisos y reportes sin movimiento
         check('permite registrar cero ejecutado y métricas aún no disponibles', $r['json']['success']??false,$r['body']);
         $g=$pdo->query("SELECT * FROM gastos_operativos WHERE id=$id")->fetch(PDO::FETCH_ASSOC);
         check('distingue cero de sin registrar', (int)$g['pauta_resultados']===0 && $g['pauta_alcance']===null);
-        $r=$op->post('includes/gasto_operativo_accion.php',array_replace($base,['id'=>$id,'pagador'=>'empresa']));
-        check('no permite convertirla en gasto de agencia',!($r['json']['success']??true));
+        // Cambiar quién pagó: de campaña del cliente a gasto de la empresa y de vuelta
+        $r=$adm->post('includes/gasto_operativo_accion.php',['accion'=>'aprobar','id'=>$id,'registro'=>'ninguno']);
+        $emp=array_replace($base,['id'=>$id,'pagador'=>'empresa','monto'=>50,'metodo_pago'=>'efectivo','cobrar_cliente'=>1]);
+        $r=$adm->post('includes/gasto_operativo_accion.php',$emp);
+        $g=$pdo->query("SELECT * FROM gastos_operativos WHERE id=$id")->fetch(PDO::FETCH_ASSOC);
+        check('pasa de pauta del cliente a gasto de la empresa y vuelve a revisión',($r['json']['success']??false) && $g['pagador']==='empresa' && $g['estado']==='pendiente' && (int)$g['cobrar_cliente']===1 && $g['tarjeta_cliente_alias']===null,$r['body']);
+        $r=$adm->post('includes/gasto_operativo_accion.php',$base+['id'=>$id]);
+        $g=$pdo->query("SELECT * FROM gastos_operativos WHERE id=$id")->fetch(PDO::FETCH_ASSOC);
+        check('regresa a pauta del cliente sin cobro ni tarjeta de la agencia',($r['json']['success']??false) && $g['pagador']==='cliente' && !(int)$g['cobrar_cliente'] && $g['tarjeta_id']===null,$r['body']);
         $antes=(int)$pdo->query('SELECT COUNT(*) FROM gastos WHERE cliente_id=2')->fetchColumn();
         $r=$adm->post('includes/gasto_operativo_accion.php',['accion'=>'aprobar','id'=>$id,'registro'=>'nuevo']);
         $g=$pdo->query("SELECT * FROM gastos_operativos WHERE id=$id")->fetch(PDO::FETCH_ASSOC);

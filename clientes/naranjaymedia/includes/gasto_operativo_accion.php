@@ -46,10 +46,18 @@ try {
     switch ($accion) {
         case 'guardar':
             $nuevo = !$id;
+            $pagadorAntes = '';
+            if ($id) { $q = $pdo->prepare('SELECT pagador FROM gastos_operativos WHERE id = ? AND cliente_id = ?'); $q->execute([$id, $cid]); $pagadorAntes = (string)$q->fetchColumn(); }
             $id = gastosOpGuardar($pdo, $cid, $uid, $rol, $_POST, $permitidos, $id);
             if (gastosOpEsAdmin($rol)) $pdo->prepare("UPDATE gastos_operativos SET edicion_solicitud = NULL, edicion_solicitada_en = NULL, edicion_solicitada_por = NULL WHERE id = ? AND edicion_solicitud IS NOT NULL")->execute([$id]);   // lo corrigió el administrador
             foreach ($subidos as $s) gastosOpArchivoAgregar($pdo, $cid, $uid, $id, $s, (string)($_POST['archivo_tipo'] ?? 'comprobante'));
             $msg = $nuevo ? 'Gasto registrado: queda por revisar.' : 'Gasto actualizado.';
+            if (!$nuevo) {
+                $q = $pdo->prepare('SELECT pagador FROM gastos_operativos WHERE id = ? AND cliente_id = ?'); $q->execute([$id, $cid]);
+                $pagadorAhora = (string)$q->fetchColumn();
+                if ($pagadorAntes !== '' && $pagadorAntes !== $pagadorAhora)
+                    $msg = $pagadorAhora === 'cliente' ? 'Listo: pasó a «Pauta pagada por el cliente».' : 'Listo: pasó a «Gastos operativos» y queda por revisar.';
+            }
             $extra['id'] = $id;
             break;
         case 'archivos':

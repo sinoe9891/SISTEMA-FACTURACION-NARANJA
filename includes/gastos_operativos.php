@@ -379,7 +379,10 @@ function gastosOpGuardar(PDO $pdo, int $cid, int $uid, string $rol, array $d, ?a
     if (!$tipo || (!(int)$tipo['activo'] && (int)($antes['tipo_id'] ?? 0) !== (int)$tipo['id'])) throw new Exception("Elige el tipo de gasto.");
 
     $pagador = ($d['pagador'] ?? ($antes['pagador'] ?? 'empresa')) === 'cliente' ? 'cliente' : 'empresa';
-    if ($id && $pagador !== ($antes['pagador'] ?? 'empresa')) throw new Exception('No se puede cambiar quién pagó un registro existente.');
+    // Se puede pasar de «pagó la empresa» a «pagó el cliente» y al revés. Si ya quedó registrado en Gastos, primero se regresa a revisión.
+    $cambioPagador = $id && $pagador !== ($antes['pagador'] ?? 'empresa');
+    if ($cambioPagador && $pagador === 'cliente' && !empty($antes['gasto_id']))
+        throw new Exception('Ya está registrado en Gastos N.º ' . (int)$antes['gasto_id'] . ': regrésalo a revisión antes de pasarlo a pauta pagada por el cliente.');
     $aliasTarjeta = $ultimosTarjeta = null;
     if ($pagador === 'cliente') {
         if (!(int)$tipo['es_pauta']) throw new Exception('Selecciona una plataforma de pauta.');
@@ -451,12 +454,17 @@ function gastosOpGuardar(PDO $pdo, int $cid, int $uid, string $rol, array $d, ?a
     }
     $vals = [$receptor, (int)$tipo['id'], $fecha, $desc, $provNom, $txt('factura_ref', 100), $moneda, $monto, $tasa, $lempiras, $metodo, $tarjeta,
         $campana, $ini, $fin, !empty($d['cobrar_cliente']) ? 1 : 0, $txt('notas', 3000)];
+    // Un aprobado que pasa de pauta del cliente a gasto de la empresa vuelve a revisión: así se registra en Gastos al aprobarlo.
+    $mantieneAprobado = $id && $antes['estado'] === 'aprobado' && !($cambioPagador && $pagador === 'empresa');
     if ($id) {
         $pdo->prepare("UPDATE gastos_operativos SET receptor_id = ?, tipo_id = ?, fecha = ?, descripcion = ?, proveedor = ?, factura_ref = ?, moneda = ?, monto = ?, tasa_cambio = ?,
                        monto_lempiras = ?, metodo_pago = ?, tarjeta_id = ?, campana = ?, pauta_inicio = ?, pauta_fin = ?, cobrar_cliente = ?, notas = ?,
-                       estado = ?, motivo_rechazo = NULL WHERE id = ? AND cliente_id = ?")->execute([...$vals, $antes['estado'] === 'aprobado' ? 'aprobado' : 'pendiente', $id, $cid]);
-        $sinc = $antes['estado'] === 'aprobado' ? gastosOpSincronizarGasto($pdo, $cid, $id, $antes) : null;
-        gastosOpLog($pdo, $id, $uid, 'editado', $antes['estado'] === 'rechazado' ? 'Corregido y enviado otra vez a revisión' : ($antes['estado'] === 'aprobado' ? 'Editado ya aprobado' . ($sinc ? ' · ' . $sinc : '') : null));
+                       estado = ?, motivo_rechazo = NULL WHERE id = ? AND cliente_id = ?")->execute([...$vals, $mantieneAprobado ? 'aprobado' : 'pendiente', $id, $cid]);
+        if ($cambioPagador && $antes['estado'] === 'aprobado' && !$mantieneAprobado)
+            $pdo->prepare("UPDATE gastos_operativos SET revisado_por = NULL, revisado_en = NULL WHERE id = ? AND cliente_id = ?")->execute([$id, $cid]);
+        $sinc = $mantieneAprobado ? gastosOpSincronizarGasto($pdo, $cid, $id, $antes) : null;
+        gastosOpLog($pdo, $id, $uid, 'editado', $cambioPagador ? ($pagador === 'cliente' ? 'Pasó a pauta pagada por el cliente' : 'Pasó a gastos operativos de la empresa' . ($antes['estado'] === 'aprobado' ? ' · queda por revisar para registrarlo en Gastos' : ''))
+            : ($antes['estado'] === 'rechazado' ? 'Corregido y enviado otra vez a revisión' : ($antes['estado'] === 'aprobado' ? 'Editado ya aprobado' . ($sinc ? ' · ' . $sinc : '') : null)));
         if (gastosOpConProgramas($pdo)) $pdo->prepare("UPDATE gastos_operativos SET programa_id = ?, contrato_id = ? WHERE id = ?")->execute([$programa, $contrato, $id]);
         gastosOpProveedorId($pdo, $id, $provId);
         $pdo->prepare('UPDATE gastos_operativos SET pagador=?, tarjeta_cliente_alias=?, tarjeta_cliente_ultimos=? WHERE id=? AND cliente_id=?')->execute([$pagador,$aliasTarjeta,$ultimosTarjeta,$id,$cid]);
