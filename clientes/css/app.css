@@ -1489,3 +1489,18 @@ html:has(body.app-embed) { background: transparent !important; }
 .app-embed-capa { position: fixed; inset: 0; z-index: 2050; background: rgba(15, 23, 42, .55); display: none; }
 .app-embed-capa.show { display: block; }
 .app-embed-capa iframe { width: 100%; height: 100%; border: 0; background: transparent; }
+
+/* ── Adjuntar archivos: zona punteada con vista previa (clientes/js/zona-archivos.js) ── */
+.zona-archivos { position: relative; border: 2px dashed var(--border, #dee2e6); border-radius: var(--radius-sm, .5rem); padding: .9rem; text-align: center; cursor: pointer; background: #fff; transition: border-color .2s, background .2s; }
+.zona-archivos:hover, .zona-archivos:focus-visible { border-color: #059669; background: #f0fdf4; outline: none; }
+.zona-archivos.arrastrando { border-color: #059669; background: #f0fff4; }
+.zona-archivos.con-archivo { border-color: #059669; background: #f0fff4; }
+.zona-archivos .za-nube { font-size: 1.8rem; opacity: .5; display: block; margin-bottom: .15rem; color: #6c757d; }
+.zona-archivos .zona-input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; pointer-events: none; }
+.zona-archivos .za-lista { text-align: left; }
+.zona-archivos .za-item { display: flex; align-items: center; gap: .5rem; padding: .35rem .5rem; margin-top: .4rem; background: #f8f9fa; border: 1px solid #dee2e6; border-radius: .4rem; cursor: default; }
+.zona-archivos .za-mini { width: 36px; height: 36px; flex: 0 0 36px; display: flex; align-items: center; justify-content: center; font-size: 1.4rem; overflow: hidden; border-radius: .3rem; }
+.zona-archivos .za-mini img { width: 100%; height: 100%; object-fit: cover; }
+.zona-archivos .za-datos { flex: 1; min-width: 0; }
+.zona-archivos .za-nombre { font-size: .82rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.zona-archivos .za-tam { font-size: .7rem; color: #6c757d; }
