@@ -1555,7 +1555,7 @@ $categorias = $stmtCats->fetchAll(PDO::FETCH_ASSOC);
                             <label class="mf-label"><i class="bi bi-paperclip me-1 text-secondary"></i>Comprobante <span
                                     class="text-muted fw-normal" style="text-transform:none;letter-spacing:0">(opcional
                                     · JPG, PNG, WEBP, PDF · máx 5 MB)</span></label>
-                            <div id="zona_comprobante" class="border rounded-3 text-center p-3"
+                            <div id="zona_comprobante" data-zona-vieja class="border rounded-3 text-center p-3"
                                 style="cursor:pointer;border-style:dashed!important;border-color:#dee2e6!important;transition:all .2s"
                                 ondragover="event.preventDefault();this.style.borderColor='#059669';this.style.background='#f0fff4'"
                                 ondragleave="this.style.borderColor='';this.style.background=''"
@@ -1566,10 +1566,10 @@ $categorias = $stmtCats->fetchAll(PDO::FETCH_ASSOC);
                                         style="cursor:pointer"
                                         onclick="document.getElementById('pago_comprobante').click()">selecciona</span>
                                 </div>
-                                <input type="file" id="pago_comprobante" name="comprobante"
+                                <input type="file" id="pago_comprobante" data-zona-adoptar name="comprobante"
                                     accept=".jpg,.jpeg,.png,.webp,.pdf" class="d-none">
                             </div>
-                            <div id="preview_comprobante" class="mt-2 d-none">
+                            <div id="preview_comprobante" data-zona-vieja class="mt-2 d-none">
                                 <div class="d-flex align-items-center gap-2 p-2 rounded-2 border"
                                     style="background:#f8f9fa">
                                     <div id="prev_icono" style="font-size:20px"></div>

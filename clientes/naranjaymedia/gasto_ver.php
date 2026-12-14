@@ -569,7 +569,7 @@ $archivoNombre = $g['archivo_nombre'] ?? basename($archivoRaw);
                                     Comprobante <span class="text-muted fw-normal">(opcional · JPG, PNG, PDF · máx
                                         5MB)</span>
                                 </label>
-                                <div id="pgv_zona_comp" class="border rounded-3 text-center p-3"
+                                <div id="pgv_zona_comp" data-zona-vieja class="border rounded-3 text-center p-3"
                                     style="cursor:pointer;border-style:dashed!important;border-color:#dee2e6!important;transition:all .2s"
                                     ondragover="event.preventDefault();this.style.borderColor='#059669';this.style.background='#f0fff4'"
                                     ondragleave="this.style.borderColor='';this.style.background=''"
@@ -580,10 +580,10 @@ $archivoNombre = $g['archivo_nombre'] ?? basename($archivoRaw);
                                             style="cursor:pointer"
                                             onclick="document.getElementById('pgv_archivo').click()">selecciona
                                             archivo</span></div>
-                                    <input type="file" id="pgv_archivo" name="archivo_adjunto"
+                                    <input type="file" id="pgv_archivo" data-zona-adoptar name="archivo_adjunto"
                                         accept=".jpg,.jpeg,.png,.webp,.pdf" class="d-none">
                                 </div>
-                                <div id="pgv_prev_wrap" class="mt-2 d-none">
+                                <div id="pgv_prev_wrap" data-zona-vieja class="mt-2 d-none">
                                     <div class="d-flex align-items-center gap-2 p-2 rounded-2 border"
                                         style="background:#f8f9fa">
                                         <div id="pgv_prev_icon" style="font-size:20px"></div>
@@ -793,7 +793,7 @@ $archivoNombre = $g['archivo_nombre'] ?? basename($archivoRaw);
                                     <?php else: ?>
                                         <div id="editCompNuevo">
                                         <?php endif; ?>
-                                        <div id="editZonaComp" class="border rounded-3 text-center p-3"
+                                        <div id="editZonaComp" data-zona-vieja class="border rounded-3 text-center p-3"
                                             style="cursor:pointer;border-style:dashed!important;border-color:#dee2e6!important;transition:all .2s"
                                             ondragover="event.preventDefault();this.style.borderColor='#1d4ed8';this.style.background='#eff6ff'"
                                             ondragleave="this.style.borderColor='';this.style.background=''"
@@ -806,10 +806,10 @@ $archivoNombre = $g['archivo_nombre'] ?? basename($archivoRaw);
                                                     archivo</span>
                                                 <span class="text-muted"> · JPG, PNG, PDF · máx 5MB</span>
                                             </div>
-                                            <input type="file" id="editArchivo" name="archivo_adjunto"
+                                            <input type="file" id="editArchivo" data-zona-adoptar name="archivo_adjunto"
                                                 accept=".jpg,.jpeg,.png,.webp,.pdf" class="d-none">
                                         </div>
-                                        <div id="editPrevWrap" class="mt-2 d-none">
+                                        <div id="editPrevWrap" data-zona-vieja class="mt-2 d-none">
                                             <div class="d-flex align-items-center gap-2 p-2 rounded-2 border"
                                                 style="background:#f8f9fa">
                                                 <div id="editPrevIcon" style="font-size:20px"></div>

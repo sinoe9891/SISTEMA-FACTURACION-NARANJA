@@ -2741,7 +2741,7 @@ $tipos_btn_p = [
                             <label class="mf-label"><i class="bi bi-paperclip me-1 text-secondary"></i>Comprobante <span
                                     class="text-muted fw-normal" style="text-transform:none;letter-spacing:0">(opcional
                                     · JPG, PNG, PDF · máx 5 MB)</span></label>
-                            <div id="zonaComprobante" class="upload-zone"
+                            <div id="zonaComprobante" data-zona-vieja class="upload-zone"
                                 ondragover="event.preventDefault();this.style.borderColor='#059669';this.style.background='#f0fff4'"
                                 ondragleave="this.style.borderColor='';this.style.background=''"
                                 ondrop="handleDrop(event)">
@@ -2751,10 +2751,10 @@ $tipos_btn_p = [
                                         style="cursor:pointer"
                                         onclick="document.getElementById('pago_comprobante').click()">selecciona</span>
                                 </div>
-                                <input type="file" id="pago_comprobante" name="comprobante"
+                                <input type="file" id="pago_comprobante" data-zona-adoptar name="comprobante"
                                     accept=".jpg,.jpeg,.png,.webp,.pdf" class="d-none">
                             </div>
-                            <div id="previewComprobante" class="mt-2 d-none">
+                            <div id="previewComprobante" data-zona-vieja class="mt-2 d-none">
                                 <div class="d-flex align-items-center gap-2 p-2 rounded-2 border"
                                     style="background:#f8f9fa">
                                     <div id="prevIcono" style="font-size:20px"></div>

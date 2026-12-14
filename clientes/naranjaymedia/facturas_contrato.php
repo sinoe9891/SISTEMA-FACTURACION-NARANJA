@@ -991,10 +991,10 @@ $estadoIco = ['activo' => '✅', 'pausado' => '⏸', 'cancelado' => '❌', 'venc
                     title: edit ? 'Editar documento' : 'Agregar documento al contrato', width: 560, showCancelButton: true, confirmButtonText: 'Guardar', cancelButtonText: 'Cancelar', focusConfirm: false,
                     html: `<div class="text-start">
                         <label class="form-label small mb-1">Archivo ${edit ? '<span class="text-muted">(dejalo vacío para conservar el actual)</span>' : '*'}</label>
-                        <div id="dcZona" class="border border-2 rounded p-3 text-center mb-2" style="border-style:dashed!important;cursor:pointer;background:#f8fafc">
+                        <div id="dcZona" data-zona-vieja class="border border-2 rounded p-3 text-center mb-2" style="border-style:dashed!important;cursor:pointer;background:#f8fafc">
                             <i class="bi bi-cloud-arrow-up fs-3 text-primary"></i><div class="small" id="dcTxt">Arrastrá el archivo aquí o hacé clic para elegirlo</div>
                             <div class="text-muted" style="font-size:.72rem">PDF, Word, Excel o imagen · hasta 10 MB</div>
-                            <input type="file" id="dcArchivo" class="d-none" accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png,.webp"></div>
+                            <input type="file" id="dcArchivo" data-zona-adoptar class="d-none" accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png,.webp"></div>
                         <label class="form-label small mb-1">Nombre del documento *</label>
                         <input id="dcNombre" class="form-control form-control-sm mb-2" maxlength="150" value="${esc(d.nombre || '')}" placeholder="Ej: Orden de compra 4500188155">
                         <label class="form-label small mb-1">Nota <span class="text-muted">(opcional)</span></label>

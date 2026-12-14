@@ -188,12 +188,12 @@ require_once '../../includes/templates/header.php';
                 <label class="form-label mt-2">Método</label><select id="pMetodo" class="form-select"><option value="transferencia">Transferencia</option><option value="efectivo">Efectivo</option><option value="cheque">Cheque</option><option value="tarjeta">Tarjeta</option><option value="otro">Otro</option></select>
                 <label class="form-label mt-2">Sale de la cuenta</label><select id="pCuenta" class="form-select"><option value="">— No registrar en banco —</option>${cuentas.map(c => `<option value="${c.id}"${c.pred ? ' selected' : ''}>${esc(c.txt)}</option>`).join('')}</select>
                 <label class="form-label mt-2">Comprobante <span class="text-muted fw-normal">(opcional · JPG, PNG, PDF)</span></label>
-                <div id="pZona" style="border:2px dashed #cbd5e1;border-radius:10px;padding:14px;text-align:center;cursor:pointer;transition:.15s">
+                <div id="pZona" data-zona-vieja style="border:2px dashed #cbd5e1;border-radius:10px;padding:14px;text-align:center;cursor:pointer;transition:.15s">
                     <i class="bi bi-cloud-upload text-secondary opacity-50 d-block mb-1" style="font-size:1.8rem"></i>
                     <div class="small text-muted">Arrastrá el archivo aquí o <span class="text-success fw-semibold">seleccionalo</span></div>
-                    <input type="file" id="pArchivo" class="d-none" accept=".jpg,.jpeg,.png,.webp,.pdf">
+                    <input type="file" id="pArchivo" data-zona-adoptar class="d-none" accept=".jpg,.jpeg,.png,.webp,.pdf">
                 </div>
-                <div id="pPrev" class="mt-2 d-none">
+                <div id="pPrev" data-zona-vieja class="mt-2 d-none">
                     <div class="d-flex align-items-center gap-2 p-2 rounded-2 border" style="background:#f8f9fa">
                         <img id="pPrevImg" alt="" class="rounded border d-none" style="height:44px;width:44px;object-fit:cover">
                         <i id="pPrevPdf" class="bi bi-file-earmark-pdf text-danger d-none" style="font-size:1.6rem"></i>

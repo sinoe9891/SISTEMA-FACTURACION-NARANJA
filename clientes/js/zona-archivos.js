@@ -13,8 +13,12 @@
 
     function elegible(inp) {
         if (!(inp instanceof HTMLInputElement) || inp.type !== 'file') return false;
-        if (MAPA.has(inp) || inp.hasAttribute('hidden') || inp.dataset.sinZona !== undefined) return false;
-        if (inp.classList.contains('d-none') || inp.classList.contains('btn-check') || inp.classList.contains('zona-input')) return false;
+        if (MAPA.has(inp)) return false;
+        // Zonas antiguas hechas a mano: el input trae data-zona-adoptar y la zona vieja data-zona-vieja (queda oculta)
+        if (inp.dataset.zonaAdoptar !== undefined) return true;
+        if (inp.hasAttribute('hidden') && !inp.classList.contains('form-control')) return false;
+        if ( inp.dataset.sinZona !== undefined) return false;
+        if ((inp.classList.contains('d-none') && !inp.classList.contains('form-control')) || inp.classList.contains('btn-check') || inp.classList.contains('zona-input')) return false;
         if (inp.closest('.upload-zone, .zona-archivos, label, .sp-subir, [data-sin-zona]')) return false;
         return true;
     }
@@ -57,7 +61,10 @@
         zona.setAttribute('aria-label', 'Adjuntar archivo: arrastrá aquí o seleccioná');
         zona.innerHTML = '<div class="za-vacio"><i class="bi bi-cloud-upload za-nube"></i><div class="small text-muted">Arrastra aquí o <span class="text-success fw-semibold">selecciona</span>'
             + (multiple ? ' <span class="text-muted">(uno o varios)</span>' : '') + '</div></div><div class="za-lista"></div>';
-        inp.parentNode.insertBefore(zona, inp);
+        const vieja = inp.dataset.zonaAdoptar !== undefined ? inp.closest('[data-zona-vieja]') : null;
+        const ref = vieja || inp;
+        ref.parentNode.insertBefore(zona, ref);
+        inp.classList.remove('d-none');
         zona.appendChild(inp);
         inp.classList.add('zona-input');
         const lista = zona.querySelector('.za-lista'), vacio = zona.querySelector('.za-vacio');

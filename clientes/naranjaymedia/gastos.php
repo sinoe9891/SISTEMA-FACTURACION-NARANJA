@@ -1369,7 +1369,7 @@ $total  = count($gastos);
                             </div>
                             <!-- Zona upload -->
                             <div id="gsZonaCompWrap">
-                                <div id="gsZonaComp" class="border rounded-3 text-center p-3"
+                                <div id="gsZonaComp" data-zona-vieja class="border rounded-3 text-center p-3"
                                     style="cursor:pointer;border-style:dashed!important;border-color:#e2e8f0!important;transition:all .2s"
                                     ondragover="event.preventDefault();this.style.borderColor='#d97706';this.style.background='#fffbeb'"
                                     ondragleave="this.style.borderColor='';this.style.background=''"
@@ -1381,10 +1381,10 @@ $total  = count($gastos);
                                             onclick="document.getElementById('gsArchivo').click()">selecciona
                                             archivo</span>
                                     </div>
-                                    <input type="file" id="gsArchivo" name="archivo_adjunto"
+                                    <input type="file" id="gsArchivo" data-zona-adoptar name="archivo_adjunto"
                                         accept=".jpg,.jpeg,.png,.webp,.pdf" class="d-none">
                                 </div>
-                                <div id="gsPrevWrap" class="mt-2 d-none">
+                                <div id="gsPrevWrap" data-zona-vieja class="mt-2 d-none">
                                     <div class="d-flex align-items-center gap-2 p-2 rounded-2 border"
                                         style="background:#f8f9fa">
                                         <div id="gsPrevIcon" style="font-size:20px"></div>

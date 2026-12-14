@@ -1504,3 +1504,5 @@ html:has(body.app-embed) { background: transparent !important; }
 .zona-archivos .za-datos { flex: 1; min-width: 0; }
 .zona-archivos .za-nombre { font-size: .82rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .zona-archivos .za-tam { font-size: .7rem; color: #6c757d; }
+/* Las zonas de adjuntar hechas a mano quedan ocultas: las reemplaza la zona común (zona-archivos.js) */
+[data-zona-vieja] { display: none !important; }
