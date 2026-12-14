@@ -15,7 +15,7 @@
         if (!(inp instanceof HTMLInputElement) || inp.type !== 'file') return false;
         if (MAPA.has(inp)) return false;
         // SweetAlert2 trae su propio <input type=file> oculto en cada ventana: no es un campo del formulario
-        if (inp.classList.contains('swal2-file') || (inp.closest('.swal2-popup') && getComputedStyle(inp).display === 'none' && inp.dataset.zonaAdoptar === undefined)) return false;
+        if (inp.classList.contains('swal2-file')) return false;
         // Zonas antiguas hechas a mano: el input trae data-zona-adoptar y la zona vieja data-zona-vieja (queda oculta)
         if (inp.dataset.zonaAdoptar !== undefined) return true;
         if (inp.hasAttribute('hidden') && !inp.classList.contains('form-control')) return false;
@@ -66,7 +66,7 @@
         const vieja = inp.dataset.zonaAdoptar !== undefined ? inp.closest('[data-zona-vieja]') : null;
         const ref = vieja || inp;
         ref.parentNode.insertBefore(zona, ref);
-        inp.classList.remove('d-none');
+        if (vieja) inp.classList.remove('d-none');   // el de una zona vieja se mostraba por código; ahora lo gobierna la zona nueva
         zona.appendChild(inp);
         inp.classList.add('zona-input');
         const lista = zona.querySelector('.za-lista'), vacio = zona.querySelector('.za-vacio');
