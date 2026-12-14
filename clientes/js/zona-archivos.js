@@ -14,6 +14,8 @@
     function elegible(inp) {
         if (!(inp instanceof HTMLInputElement) || inp.type !== 'file') return false;
         if (MAPA.has(inp)) return false;
+        // SweetAlert2 trae su propio <input type=file> oculto en cada ventana: no es un campo del formulario
+        if (inp.classList.contains('swal2-file') || (inp.closest('.swal2-popup') && getComputedStyle(inp).display === 'none' && inp.dataset.zonaAdoptar === undefined)) return false;
         // Zonas antiguas hechas a mano: el input trae data-zona-adoptar y la zona vieja data-zona-vieja (queda oculta)
         if (inp.dataset.zonaAdoptar !== undefined) return true;
         if (inp.hasAttribute('hidden') && !inp.classList.contains('form-control')) return false;
