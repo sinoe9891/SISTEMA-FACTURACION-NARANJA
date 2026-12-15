@@ -137,6 +137,10 @@ function efBalance(PDO $pdo, int $cid, string $corte, float $tasa): array
     $spSaldo = spSaldoAlCorte($pdo, $cid, $corte);
     if ($spSaldo > 0) $activo['Cuentas por cobrar'][] = ['nombre' => 'Préstamos a socios', 'monto' => $spSaldo];
 
+    // Préstamos e inversiones otorgados: capital que falta devolver
+    require_once __DIR__ . '/prestamos_otorgados.php';
+    foreach (poCapitalPendiente($pdo, $cid, $corte) as $po) $activo['Cuentas por cobrar'][] = ['nombre' => 'Préstamo otorgado: ' . $po['nombre'], 'monto' => $po['monto']];
+
     // Anticipos a proveedores (pagados, aún sin su factura): dinero a favor
     $antProv = anticiposProveedorSaldo($pdo, $cid, $corte);
     if ($antProv > 0) $activo['Cuentas por cobrar'][] = ['nombre' => 'Anticipos a proveedores', 'monto' => $antProv];

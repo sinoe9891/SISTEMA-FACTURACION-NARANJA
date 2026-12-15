@@ -56,7 +56,7 @@ const PERMISOS_ACCIONES = [
     // Bancos
     'bancos_exportar' => ['bancos'], 'banco_cuenta' => ['bancos'], 'movimiento_archivo' => ['bancos'], 'banco_accion' => ['bancos', 'cheques', 'configuracion_tasa'],
     'tarjeta_guardar' => ['tarjetas'], 'tarjeta_actualizar' => ['tarjetas'], 'tarjeta_eliminar' => ['tarjetas'],
-    'activo_accion' => ['activos'], 'socio_accion' => ['socios'], 'socio_archivo' => ['socios'], 'socio_prestamo' => ['socios'], 'socio_prestamo_accion' => ['socios'], 'socio_prestamo_pdf' => ['socios'], 'socio_prestamo_archivo' => ['socios'],
+    'activo_accion' => ['activos'], 'prestamo_otorgado_accion' => ['activos'], 'socio_accion' => ['socios'], 'socio_archivo' => ['socios'], 'socio_prestamo' => ['socios'], 'socio_prestamo_accion' => ['socios'], 'socio_prestamo_pdf' => ['socios'], 'socio_prestamo_archivo' => ['socios'],
     // Reportes
     'proyeccion_desglose_real' => ['proyeccion'],
     // Personal

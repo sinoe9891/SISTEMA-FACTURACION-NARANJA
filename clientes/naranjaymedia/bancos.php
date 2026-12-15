@@ -41,7 +41,7 @@ if ($instalado && $cid) {
     $recientes = $stmt->fetchAll(PDO::FETCH_ASSOC);
 }
 $etiquetasTipo = ['deposito' => 'Depósito', 'retiro' => 'Retiro', 'transferencia' => 'Transferencia', 'cheque' => 'Cheque',
-    'prestamo_socio' => 'Préstamo a socio', 'pago_gasto' => 'Pago de gasto', 'cobro_factura' => 'Cobro de factura', 'comision' => 'Comisión bancaria', 'interes' => 'Interés ganado', 'ajuste' => 'Ajuste'];
+    'prestamo_socio' => 'Préstamo a socio', 'prestamo_otorgado' => 'Préstamo otorgado', 'pago_gasto' => 'Pago de gasto', 'cobro_factura' => 'Cobro de factura', 'comision' => 'Comisión bancaria', 'interes' => 'Interés ganado', 'ajuste' => 'Ajuste'];
 
 require_once '../../includes/templates/header.php';
 ?>

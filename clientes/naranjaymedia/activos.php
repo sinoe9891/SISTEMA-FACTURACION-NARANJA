@@ -6,6 +6,7 @@ require_once '../../includes/session.php';
 require_once '../../includes/activos.php';
 require_once '../../includes/bancos.php';
 require_once '../../includes/comprobantes.php';
+require_once '../../includes/prestamos_otorgados.php';
 
 $cid = (int)cliente_actual();
 $instalado = activosDisponible($pdo);
@@ -30,6 +31,11 @@ if ($instalado) {
     $series = $st->fetchAll(PDO::FETCH_ASSOC);
 }
 $L = fn($v) => 'L ' . number_format((float)$v, 2);
+// Préstamos e inversiones otorgados (con su interés al día de hoy)
+$otorgados = [];
+foreach (poDisponible($pdo) ? poLista($pdo, $cid) : [] as $po) $otorgados[] = $po + ['r' => poResumen($pdo, $cid, $po, $hoy)];
+$totPorCobrar = array_sum(array_map(fn($o) => $o['r']['capital_pendiente'], $otorgados));
+$totInteres = array_sum(array_map(fn($o) => $o['r']['interes_por_cobrar'], $otorgados));
 $totCosto = array_sum(array_map(fn($a) => empty($a['fecha_baja']) ? (float)$a['costo'] : 0, $activos));
 $depOn = $instalado && depreciacionActiva($pdo, $cid);
 $totAcum = $depOn ? array_sum(array_map(fn($a) => empty($a['fecha_baja']) ? activoAcumulada($a, $hoy) : 0, $activos)) : 0;
@@ -48,6 +54,7 @@ require_once '../../includes/templates/header.php';
     <?php if ($instalado && $puedeEditar): ?>
         <div class="d-flex flex-wrap gap-2">
             <button class="btn btn-outline-primary" id="btnNuevoPrestamo"><i class="bi bi-cash-stack me-1"></i> Préstamo recibido</button>
+            <?php if (poDisponible($pdo)): ?><button class="btn btn-outline-primary" id="btnPoNuevo"><i class="bi bi-box-arrow-up-right me-1"></i> Préstamo otorgado</button><?php endif; ?>
             <button class="btn btn-primary" id="btnNuevoActivo"><i class="bi bi-pc-display me-1"></i> Nuevo activo</button>
         </div>
     <?php endif; ?>
@@ -129,6 +136,39 @@ require_once '../../includes/templates/header.php';
             </table>
         </div>
     </div>
+
+    <?php if (poDisponible($pdo)): ?>
+    <div class="app-card mt-3" id="cardOtorgados">
+        <div class="app-card-header"><span><i class="bi bi-box-arrow-up-right me-1"></i> Préstamos e inversiones otorgados</span><small class="text-muted fw-normal">Dinero que la empresa prestó o invirtió y le deben devolver con interés (tasa mensual, se recalcula al editarla)</small></div>
+        <div class="table-responsive">
+            <table class="table app-table">
+                <thead><tr><th>Deudor</th><th>Fecha</th><th class="app-num">Capital</th><th class="app-num">Tasa mensual</th><th class="app-num">Capital pendiente</th><th class="app-num">Interés devengado</th><th class="app-num">Interés cobrado</th><th class="app-num">Interés por cobrar</th><?php if ($puedeEditar): ?><th></th><?php endif; ?></tr></thead>
+                <tbody>
+                    <?php if (!$otorgados): ?><tr><td colspan="9" class="text-center text-muted py-4">No hay préstamos otorgados.</td></tr><?php endif; ?>
+                    <?php foreach ($otorgados as $o): $r = $o['r']; ?>
+                        <tr>
+                            <td><strong><?= htmlspecialchars($o['deudor']) ?></strong><?= $o['descripcion'] ? '<div class="small text-muted">' . htmlspecialchars($o['descripcion']) . '</div>' : '' ?><?= $o['estado'] === 'cobrado' ? '<span class="badge bg-success ms-1">Cobrado</span>' : '' ?></td>
+                            <td class="text-nowrap"><?= date('d/m/Y', strtotime($o['fecha'])) ?><?= $o['fecha_vence'] ? '<div class="small text-muted">vence ' . date('d/m/Y', strtotime($o['fecha_vence'])) . '</div>' : '' ?></td>
+                            <td class="app-num"><?= number_format((float)$o['monto'], 2) ?></td>
+                            <td class="app-num"><?= rtrim(rtrim(number_format((float)$o['tasa_mensual'], 4), '0'), '.') ?> %</td>
+                            <td class="app-num fw-semibold <?= $r['capital_pendiente'] > 0 ? 'text-danger' : 'text-success' ?>"><?= number_format($r['capital_pendiente'], 2) ?></td>
+                            <td class="app-num"><?= number_format($r['interes_devengado'], 2) ?></td>
+                            <td class="app-num text-success"><?= number_format($r['interes_cobrado'], 2) ?></td>
+                            <td class="app-num fw-semibold"><?= number_format($r['interes_por_cobrar'], 2) ?></td>
+                            <?php if ($puedeEditar): ?><td class="text-end text-nowrap">
+                                <button class="btn btn-sm btn-link p-0 me-1 btn-po-detalle" data-id="<?= (int)$o['id'] ?>" title="Ver interés por mes y pagos"><i class="bi bi-list-ul"></i></button>
+                                <button class="btn btn-sm btn-link p-0 me-1 btn-po-cobrar" data-id="<?= (int)$o['id'] ?>" data-deudor="<?= htmlspecialchars($o['deudor'], ENT_QUOTES) ?>" data-cap="<?= $r['capital_pendiente'] ?>" data-int="<?= $r['interes_por_cobrar'] ?>" title="Registrar un pago"><i class="bi bi-cash-coin"></i></button>
+                                <button class="btn btn-sm btn-link p-0 me-1 btn-po-editar" data-o="<?= htmlspecialchars(json_encode(['id' => (int)$o['id'], 'deudor' => $o['deudor'], 'descripcion' => $o['descripcion'], 'tasa_mensual' => (float)$o['tasa_mensual'], 'fecha_vence' => $o['fecha_vence'], 'notas' => $o['notas']], JSON_UNESCAPED_UNICODE), ENT_QUOTES) ?>" title="Editar tasa y datos"><i class="bi bi-pencil"></i></button>
+                                <button class="btn btn-sm btn-link p-0 text-danger btn-po-anular" data-id="<?= (int)$o['id'] ?>" title="Anular"><i class="bi bi-x-circle"></i></button>
+                            </td><?php endif; ?>
+                        </tr>
+                    <?php endforeach; ?>
+                </tbody>
+                <?php if ($otorgados): ?><tfoot><tr class="fw-semibold"><td colspan="4" class="text-end">Por cobrar</td><td class="app-num"><?= number_format($totPorCobrar, 2) ?></td><td colspan="2"></td><td class="app-num"><?= number_format($totInteres, 2) ?></td><?php if ($puedeEditar): ?><td></td><?php endif; ?></tr></tfoot><?php endif; ?>
+            </table>
+        </div>
+    </div>
+    <?php endif; ?>
 
     <?php if ($puedeEditar): ?>
     <div class="modal fade" id="modalActivo" tabindex="-1" aria-hidden="true">
@@ -271,5 +311,82 @@ require_once '../../includes/templates/header.php';
     }));
 })();
 </script>
+
+<?php if ($instalado && $puedeEditar && poDisponible($pdo)): ?>
+<script>
+(function () {
+    const URL = 'includes/prestamo_otorgado_accion.php';
+    const CUENTAS = <?= json_encode(array_map(fn($c) => ['id' => (int)$c['id'], 'nombre' => $c['banco'] . ' ' . $c['numero']], $cuentasHnl), JSON_UNESCAPED_UNICODE) ?>;
+    const OTORGADOS = <?= json_encode(array_map(fn($o) => ['id' => (int)$o['id'], 'deudor' => $o['deudor'], 'meses' => $o['r']['meses'], 'cobros' => array_map(fn($c) => ['id' => (int)$c['id'], 'fecha' => $c['fecha'], 'tipo' => $c['tipo'], 'monto' => (float)$c['monto']], $o['r']['cobros'])], $otorgados), JSON_UNESCAPED_UNICODE) ?>;
+    const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const num = v => Number(v).toLocaleString('es-HN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const hoy = new Date().toLocaleDateString('sv-SE');
+    const optsCuenta = '<option value="">No registrar en el banco</option>' + CUENTAS.map(c => '<option value="' + c.id + '">' + esc(c.nombre) + '</option>').join('');
+    const enviar = fd => fetch(URL, { method: 'POST', body: fd }).then(r => r.json()).then(d => { if (!d.success) throw new Error(d.error || 'No se pudo guardar.'); return d; });
+    const listo = d => Swal.fire({ icon: 'success', title: d.message, timer: 1400, showConfirmButton: false }).then(() => location.reload());
+    const fallo = e => Swal.fire('Error', e.message, 'error');
+    const post = (obj, file) => { const fd = new FormData(); Object.entries(obj).forEach(([k, v]) => fd.append(k, v ?? '')); if (file) fd.append('comprobante', file); return enviar(fd); };
+    const val = id => document.getElementById(id).value;
+    const campo = (rot, html, cls = 'col-6') => '<div class="' + cls + ' text-start"><label class="form-label small mb-1">' + rot + '</label>' + html + '</div>';
+    const compr = '<div class="col-12 text-start"><label class="form-label small mb-1">Comprobante (opcional · JPG, PNG, PDF · máx 5 MB)</label><input type="file" id="poArchivo" class="form-control" accept=".jpg,.jpeg,.png,.pdf,.webp"></div>';
+    const archivo = () => (document.getElementById('poArchivo') || {}).files?.[0] || null;
+
+    document.getElementById('btnPoNuevo')?.addEventListener('click', () => {
+        Swal.fire({ title: 'Préstamo otorgado', width: 640, showCancelButton: true, confirmButtonText: 'Guardar', cancelButtonText: 'Cancelar', html:
+            '<div class="row g-2">' + campo('Deudor / en quién se invirtió', '<input id="poDeudor" class="form-control" placeholder="Ej.: ASF Financiera">', 'col-12')
+            + campo('Descripción', '<input id="poDesc" class="form-control" placeholder="Inversión préstamo…">', 'col-12')
+            + campo('Fecha', '<input type="date" id="poFecha" class="form-control" value="' + hoy + '">')
+            + campo('Monto (L)', '<input id="poMonto" class="form-control" inputmode="decimal">')
+            + campo('Tasa mensual (%)', '<input id="poTasa" class="form-control" inputmode="decimal" value="3">')
+            + campo('Vence (opcional)', '<input type="date" id="poVence" class="form-control">')
+            + campo('Salió de la cuenta', '<select id="poCuenta" class="form-select">' + optsCuenta + '</select>', 'col-12')
+            + campo('Referencia', '<input id="poRef" class="form-control">', 'col-12') + compr + '</div>',
+            preConfirm: () => post({ accion: 'guardar', deudor: val('poDeudor'), descripcion: val('poDesc'), fecha: val('poFecha'), monto: val('poMonto'), tasa_mensual: val('poTasa'),
+                fecha_vence: val('poVence'), cuenta_id: val('poCuenta'), referencia: val('poRef') }, archivo()).catch(e => Swal.showValidationMessage(e.message))
+        }).then(r => { if (r.isConfirmed) listo(r.value); });
+    });
+    document.querySelectorAll('.btn-po-cobrar').forEach(b => b.addEventListener('click', () => {
+        Swal.fire({ title: 'Pago de ' + b.dataset.deudor, width: 600, showCancelButton: true, confirmButtonText: 'Registrar', cancelButtonText: 'Cancelar', html:
+            '<div class="small text-muted mb-2 text-start">Falta devolver L ' + num(b.dataset.cap) + ' de capital y hay L ' + num(b.dataset.int) + ' de interés por cobrar.</div><div class="row g-2">'
+            + campo('Fecha', '<input type="date" id="poFecha" class="form-control" value="' + hoy + '">')
+            + campo('Entró a la cuenta', '<select id="poCuenta" class="form-select">' + optsCuenta + '</select>')
+            + campo('Interés (L)', '<input id="poInt" class="form-control" inputmode="decimal" value="0">')
+            + campo('Capital (L)', '<input id="poCap" class="form-control" inputmode="decimal" value="0">')
+            + campo('Referencia', '<input id="poRef" class="form-control">', 'col-12') + compr + '</div>',
+            preConfirm: () => post({ accion: 'cobrar', id: b.dataset.id, fecha: val('poFecha'), cuenta_id: val('poCuenta'), interes: val('poInt'), capital: val('poCap'), referencia: val('poRef') }, archivo())
+                .catch(e => Swal.showValidationMessage(e.message))
+        }).then(r => { if (r.isConfirmed) listo(r.value); });
+    }));
+    document.querySelectorAll('.btn-po-editar').forEach(b => b.addEventListener('click', () => {
+        const o = JSON.parse(b.dataset.o);
+        Swal.fire({ title: 'Editar ' + o.deudor, width: 560, showCancelButton: true, confirmButtonText: 'Guardar y recalcular', cancelButtonText: 'Cancelar', html:
+            '<div class="row g-2">' + campo('Deudor', '<input id="poDeudor" class="form-control" value="' + esc(o.deudor) + '">', 'col-12')
+            + campo('Descripción', '<input id="poDesc" class="form-control" value="' + esc(o.descripcion) + '">', 'col-12')
+            + campo('Tasa mensual (%)', '<input id="poTasa" class="form-control" inputmode="decimal" value="' + o.tasa_mensual + '">')
+            + campo('Vence', '<input type="date" id="poVence" class="form-control" value="' + (o.fecha_vence || '') + '">')
+            + '<div class="col-12 small text-muted text-start">Al cambiar la tasa se recalcula el interés de todo el período, desde el día en que se prestó.</div></div>',
+            preConfirm: () => post({ accion: 'editar', id: o.id, deudor: val('poDeudor'), descripcion: val('poDesc'), tasa_mensual: val('poTasa'), fecha_vence: val('poVence'), notas: o.notas }).catch(e => Swal.showValidationMessage(e.message))
+        }).then(r => { if (r.isConfirmed) listo(r.value); });
+    }));
+    document.querySelectorAll('.btn-po-anular').forEach(b => b.addEventListener('click', () => {
+        Swal.fire({ title: '¿Anular el préstamo?', text: 'Se anula también su salida del banco. Solo si no tiene pagos registrados.', icon: 'warning', showCancelButton: true, confirmButtonText: 'Anular', confirmButtonColor: '#dc2626', cancelButtonText: 'Cancelar' })
+            .then(r => { if (r.isConfirmed) post({ accion: 'anular', id: b.dataset.id }).then(listo).catch(fallo); });
+    }));
+    document.querySelectorAll('.btn-po-detalle').forEach(b => b.addEventListener('click', () => {
+        const o = OTORGADOS.find(x => x.id === Number(b.dataset.id)); if (!o) return;
+        const meses = o.meses.map(m => '<tr><td>' + m.mes + '</td><td class="text-end">' + num(m.capital) + '</td><td class="text-end">' + m.dias + '</td><td class="text-end">' + num(m.interes) + '</td></tr>').join('');
+        const cobros = o.cobros.map(c => '<tr><td>' + c.fecha + '</td><td>' + (c.tipo === 'capital' ? 'Capital' : 'Interés') + '</td><td class="text-end">' + num(c.monto) + '</td><td class="text-end"><button class="btn btn-sm btn-link p-0 text-danger" data-anular="' + c.id + '" title="Anular"><i class="bi bi-x-circle"></i></button></td></tr>').join('');
+        Swal.fire({ title: esc(o.deudor), width: 680, showConfirmButton: false, showCloseButton: true, html:
+            '<div class="text-start"><h6 class="small fw-bold">Interés por mes</h6><table class="table table-sm"><thead><tr><th>Mes</th><th class="text-end">Capital</th><th class="text-end">Días</th><th class="text-end">Interés</th></tr></thead><tbody>' + (meses || '<tr><td colspan="4" class="text-muted">Todavía no hay interés.</td></tr>') + '</tbody></table>'
+            + '<h6 class="small fw-bold mt-3">Pagos recibidos</h6><table class="table table-sm"><thead><tr><th>Fecha</th><th>Concepto</th><th class="text-end">Monto</th><th></th></tr></thead><tbody>' + (cobros || '<tr><td colspan="4" class="text-muted">Sin pagos.</td></tr>') + '</tbody></table></div>',
+            didOpen: pop => pop.querySelectorAll('[data-anular]').forEach(x => x.addEventListener('click', () => {
+                Swal.fire({ title: '¿Anular este pago?', text: 'Se anula también su depósito en el banco.', icon: 'warning', showCancelButton: true, confirmButtonText: 'Anular', confirmButtonColor: '#dc2626', cancelButtonText: 'Cancelar' })
+                    .then(r => { if (r.isConfirmed) post({ accion: 'anular_cobro', cobro_id: x.dataset.anular }).then(listo).catch(fallo); });
+            }))
+        });
+    }));
+})();
+</script>
+<?php endif; ?>
 
 <?php require_once '../../includes/templates/footer.php'; ?>
