@@ -185,6 +185,18 @@ function cxcRegistrarCobro(PDO $pdo, int $cid, int $usuario, array $d, ?array $a
     if ($monto > $f['saldo'] + 0.004) throw new Exception("El abono (L " . number_format($monto, 2) . ") supera el saldo de la factura (L " . number_format($f['saldo'], 2) . ").");
     $fecha = bancoFecha((string)($d['fecha'] ?? ''));
     if ($fecha < substr($f['fecha_emision'], 0, 10)) throw new Exception("La fecha del cobro no puede ser anterior a la factura.");
+    // Pagos anticipados del contrato que aún no se aplicaron: ese dinero ya entró al banco; cobrarlo otra vez lo duplicaría.
+    if (!empty($f['contrato_id'])) {
+        require_once __DIR__ . '/anticipos.php';
+        $pend = anticipoPendientesContrato($pdo, $cid, (int)$f['contrato_id']);
+        if ($pend) {
+            $suma = round(array_sum(array_column($pend, 'monto')), 2);
+            $mismo = array_filter($pend, fn($a) => abs((float)$a['monto'] - $monto) < 0.005 && $a['fecha'] === $fecha);
+            if ($mismo || $suma + $monto > $f['saldo'] + 0.004) {
+                throw new Exception("Este contrato ya tiene pagos anticipados sin aplicar por L " . number_format($suma, 2) . ". Primero usa «Aplicar» en Pagos anticipados del contrato; si registrás este cobro, ese dinero se contaría dos veces.");
+            }
+        }
+    }
     $metodo = $d['metodo'] ?? 'transferencia';
     if (!in_array($metodo, CXC_METODOS, true)) throw new Exception("Método de pago inválido.");
     $ref = mb_substr(trim((string)($d['referencia'] ?? '')), 0, 100) ?: null;

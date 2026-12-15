@@ -46,6 +46,14 @@ function anticipoContratoValido(PDO $pdo, int $cid, int $contratoId): array
     return $c;
 }
 
+/** Pagos anticipados del contrato que todavía no se aplicaron a ninguna factura. */
+function anticipoPendientesContrato(PDO $pdo, int $cid, int $contratoId): array
+{
+    $st = $pdo->prepare("SELECT * FROM contratos_anticipos WHERE cliente_id = ? AND contrato_id = ? AND anulado = 0 AND factura_id IS NULL ORDER BY fecha, id");
+    $st->execute([$cid, $contratoId]);
+    return $st->fetchAll(PDO::FETCH_ASSOC);
+}
+
 /** Registra un pago anticipado. Si se indica cuenta, entra como depósito en Bancos. */
 function anticipoRegistrar(PDO $pdo, int $cid, int $usuario, array $d): int
 {
@@ -56,6 +64,14 @@ function anticipoRegistrar(PDO $pdo, int $cid, int $usuario, array $d): int
     if (!in_array($metodo, CXC_METODOS, true)) throw new Exception("Método de pago inválido.");
     $ref = mb_substr(trim((string)($d['referencia'] ?? '')), 0, 100) ?: null;
     $concepto = mb_substr(trim((string)($d['concepto'] ?? '')), 0, 255) ?: null;
+    // Si la factura del contrato ya tiene un cobro con la misma fecha y monto, es el mismo pago: no se registra dos veces.
+    $dup = $pdo->prepare("SELECT cf.id, f.correlativo FROM cobros_factura cf JOIN facturas f ON f.id = cf.factura_id
+                          WHERE cf.cliente_id = ? AND f.contrato_id = ? AND cf.anulado = 0 AND cf.fecha = ? AND ABS(cf.monto - ?) < 0.005
+                            AND NOT EXISTS (SELECT 1 FROM contratos_anticipos a WHERE a.cobro_id = cf.id) LIMIT 1");
+    $dup->execute([$cid, $c['id'], $fecha, $monto]);
+    if ($row = $dup->fetch(PDO::FETCH_ASSOC)) {
+        throw new Exception("La factura {$row['correlativo']} de este contrato ya tiene un cobro de L " . number_format($monto, 2) . " con esa fecha. Es el mismo pago: no lo registres otra vez como pago anticipado.");
+    }
 
     $movId = null;
     $cuentaId = (int)($d['cuenta_id'] ?? 0) ?: null;
@@ -109,16 +125,21 @@ function anticipoAplicar(PDO $pdo, int $cid, int $usuario, int $contratoId, int 
     $pend = $st->fetchAll(PDO::FETCH_ASSOC);
     if (!$pend) throw new Exception("No hay anticipos pendientes de aplicar.");
     $total = array_sum(array_column($pend, 'monto'));
+    $ajuste = 0.0;   // diferencia de hasta un centavo por redondeo (p. ej. 50 % + 50 % de un monto impar): se descuenta del último abono
+    if ($total > $f['saldo'] + 0.004 && $total - $f['saldo'] <= 0.0105) { $ajuste = round($total - $f['saldo'], 2); $total = round($total - $ajuste, 2); }
     if ($total > $f['saldo'] + 0.004) {
         throw new Exception("Los anticipos (L " . number_format($total, 2) . ") superan el saldo de la factura (L " . number_format($f['saldo'], 2) . ").");
     }
     $ins = $pdo->prepare("INSERT INTO cobros_factura (cliente_id, factura_id, fecha, monto, metodo, referencia, cuenta_id, movimiento_id, notas, usuario_id)
                           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
     $upd = $pdo->prepare("UPDATE contratos_anticipos SET factura_id = ?, cobro_id = ? WHERE id = ?");
-    foreach ($pend as $a) {
+    foreach ($pend as $i => $a) {
         // El dinero ya entró al banco al registrar el anticipo: el abono solo lo referencia
-        $ins->execute([$cid, $f['id'], $a['fecha'], $a['monto'], $a['metodo'], $a['referencia'], $a['cuenta_id'], $a['movimiento_id'],
-            mb_substr('Anticipo aplicado' . ($a['concepto'] ? ': ' . $a['concepto'] : ''), 0, 255), $usuario]);
+        $esUltimo = $i === count($pend) - 1;
+        $montoAbono = ($esUltimo && $ajuste > 0) ? round((float)$a['monto'] - $ajuste, 2) : $a['monto'];
+        $nota = 'Anticipo aplicado' . ($a['concepto'] ? ': ' . $a['concepto'] : '') . (($esUltimo && $ajuste > 0) ? ' (ajuste de L ' . number_format($ajuste, 2) . ' por redondeo)' : '');
+        $ins->execute([$cid, $f['id'], $a['fecha'], $montoAbono, $a['metodo'], $a['referencia'], $a['cuenta_id'], $a['movimiento_id'],
+            mb_substr($nota, 0, 255), $usuario]);
         $upd->execute([$f['id'], (int)$pdo->lastInsertId(), $a['id']]);
     }
     cxcActualizarPagada($pdo, (int)$f['id']);
