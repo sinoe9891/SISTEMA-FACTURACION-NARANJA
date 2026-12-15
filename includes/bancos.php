@@ -104,7 +104,7 @@ function bancoInsertarMovimiento(PDO $pdo, int $cid, int $cuentaId, array $m): i
         $m['cheque_id'] ?? null, $m['gasto_id'] ?? null, $m['factura_id'] ?? null, $m['usuario_id'] ?? null,
     ]);
     $id = (int)$pdo->lastInsertId();
-    // Cada salida paga su Ley Poblacional (el cargo mismo no, para no cobrarla sobre sí misma)
+    // Cada salida paga su Ley Poblacional (el cargo mismo no, para no cobrarla sobre sí misma; tampoco el traslado entre cuentas propias)
     if ($m['sentido'] === 'salida' && $m['tipo'] !== 'comision') bancoLeyPoblacionalSincronizar($pdo, $cid, $cuentaId, (int)($m['usuario_id'] ?? 0));
     return $id;
 }
@@ -142,7 +142,7 @@ function bancoLeyPoblacionalSincronizar(PDO $pdo, int $cid, int $cuentaId = 0, i
     foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $cta) {
         $k = (int)$cta['id'];
         $sal = $pdo->prepare("SELECT id, fecha, monto, descripcion, referencia FROM movimientos_bancarios
-                              WHERE cuenta_id = ? AND anulado = 0 AND sentido = 'salida' AND tipo <> 'comision' AND fecha >= ? ORDER BY id");
+                              WHERE cuenta_id = ? AND anulado = 0 AND sentido = 'salida' AND tipo NOT IN ('comision', 'transferencia') AND fecha >= ? ORDER BY id");   // el traslado entre cuentas propias no paga la ley
         $sal->execute([$k, $cta['fecha_saldo_inicial']]);
         $salidas = [];
         // Si la cuenta no la cobra (apagada o en dólares), sus cargos se anulan

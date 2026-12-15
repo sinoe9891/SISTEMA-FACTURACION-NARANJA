@@ -11,6 +11,11 @@ $pdo->beginTransaction();
 try {
     $pdo->exec("INSERT INTO cuentas_bancarias (cliente_id, banco, tipo, numero, titular, moneda, saldo_inicial, fecha_saldo_inicial, activa, ley_poblacional) VALUES (2, 'QA Banco', 'ahorro', '000', 'QA', 'HNL', 500000, '2026-01-01', 1, 1)");
     $cta = (int)$pdo->lastInsertId();
+    $pdo->exec("INSERT INTO cuentas_bancarias (cliente_id, banco, tipo, numero, titular, moneda, saldo_inicial, fecha_saldo_inicial, activa, ley_poblacional) VALUES (2, 'QA Banco 2', 'ahorro', '111', 'QA', 'HNL', 0, '2026-01-01', 1, 1)");
+    $cta2 = (int)$pdo->lastInsertId();
+    bancoTransferir($pdo, $cid, $uid, ['origen_id' => $cta, 'destino_id' => $cta2, 'monto' => 150000, 'fecha' => '2026-12-14']);
+    $ok(abs(bancoSaldo($pdo, $cta) - 350000) < 0.01 && abs(bancoSaldo($pdo, $cta2) - 150000) < 0.01, 'el traslado entre cuentas propias no paga Ley Poblacional');
+    bancoTransferir($pdo, $cid, $uid, ['origen_id' => $cta2, 'destino_id' => $cta, 'monto' => 150000, 'fecha' => '2026-12-14']);
     $s0 = bancoSaldo($pdo, $cta);
     $id = poRegistrar($pdo, $cid, $uid, ['deudor' => 'QA Financiera', 'descripcion' => 'Inversión', 'monto' => '300,000', 'fecha' => '2026-12-14', 'tasa_mensual' => 3, 'cuenta_id' => $cta, 'referencia' => 'ABC']);
     $s1 = bancoSaldo($pdo, $cta);
