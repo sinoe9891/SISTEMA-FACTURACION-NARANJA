@@ -85,6 +85,34 @@ Seguí la línea de los cambios recientes (zona de adjuntos igual en todo el sis
 6. **Accesibilidad básica:** contraste suficiente, foco visible, navegación con teclado en menús y ventanas, tamaño táctil mínimo de 44 px en móvil, etiquetas ligadas a sus campos.
 7. **Verificación visual con evidencia:** por cada lote, capturas antes y después de las pantallas tocadas y una revisión automática que recorra las pantallas buscando desbordes, texto cortado, scroll horizontal inesperado y errores en la consola (como la auditoría de ventanas de confirmación que ya hicimos).
 
+#### Fase 2c — Librerías, velocidad y responsive
+
+**Regla de oro:** primero medí, después elegí. No agregues una librería por moda: cada una tiene que resolver un problema real que encontraste en la auditoría, pesar poco, tener mantenimiento activo, licencia compatible (MIT/Apache), soporte de teclado y lectores de pantalla, y traducción al español.
+
+1. **Librerías a evaluar (proponé cuáles sí y cuáles no, con una prueba en una pantalla piloto antes de generalizarlas):**
+   - *Ya en uso:* Bootstrap 5, Bootstrap Icons, SweetAlert2. Mantenelas actualizadas y a una sola versión en todo el sistema.
+   - *Selectores con búsqueda* (clientes, proveedores, cuentas, productos): **Tom Select** o Choices.js, en vez de `<select>` largos.
+   - *Fechas:* **Flatpickr** (con idioma español, formato `dd/mm/aaaa`, rangos para reportes) o el selector nativo bien estilizado.
+   - *Montos y números:* **AutoNumeric** o Cleave.js para que `L 1,234.56` se escriba y se lea igual en todo el sistema.
+   - *Tablas grandes:* **Tabulator**, Simple-DataTables o DataTables, con orden, búsqueda, paginación del lado del servidor, columnas fijas y exportación. Probá cuál rinde mejor con las listas más pesadas (facturas, gastos, movimientos de banco).
+   - *Gráficas:* **ApexCharts** o Chart.js para el Inicio y los reportes (flujo, cobros contra gastos), con colores del sistema de diseño y alternativa en tabla para accesibilidad.
+   - *Interactividad ligera sin reescribir todo:* **Alpine.js** y/o **htmx** para filtros, pestañas y actualizar partes de la página sin recargar. Nada de pasar el sistema entero a un framework (React, Vue): el costo no se justifica.
+   - *Utilidades:* **Day.js** (fechas), **Sortable.js** (ordenar arrastrando), **Notyf** o los avisos de SweetAlert2 para mensajes breves.
+   - Todas **autoalojadas** en `clientes/vendor/` con su versión fijada (sin depender de un CDN que se caiga), con un archivo `clientes/vendor/LEEME.md` que diga versión, licencia y para qué se usa.
+2. **Velocidad (medí antes y después con Lighthouse y con el tiempo real de carga en las pantallas más usadas: Inicio, Historial de facturas, Gastos, Bancos, Cuentas por cobrar):**
+   - Meta: la pantalla carga útil en **menos de 2 segundos** en una conexión móvil normal, y las acciones responden en menos de 500 ms.
+   - Servidor: revisar consultas lentas y agregar **índices** donde falten (con migración), eliminar consultas dentro de bucles, **paginación y filtros en el servidor** en lugar de traer miles de filas, caché corta para indicadores del Inicio, `OPcache` activo, compresión gzip/brotli y cabeceras de caché para archivos estáticos (con versión por `filemtime`, como ya se hace).
+   - Navegador: un solo paquete de CSS y de JS por tipo de pantalla, **minificados**, scripts con `defer`, cargar las librerías pesadas (gráficas, editor de tablas) **solo en las pantallas que las usan**, imágenes en **WebP** con tamaño correcto y `loading="lazy"`, fuentes con `font-display: swap`, esqueletos de carga en vez de pantallas en blanco.
+   - Que ninguna pantalla se trabe con volumen real (probar con una copia de producción: miles de facturas, gastos y movimientos).
+3. **Responsive de verdad (mobile-first):**
+   - Probar y arreglar en **375 px (teléfono), 768 px (tableta) y 1280 px o más (escritorio)**, en vertical y horizontal. Sin scroll horizontal, sin texto cortado, sin botones tapados.
+   - Las **tablas anchas pasan a tarjetas apiladas** en teléfono (cliente, monto y estado arriba; el resto al abrir), con las acciones principales siempre a la mano; las demás columnas se ocultan por prioridad.
+   - Menú lateral: colapsable en tableta, **cajón deslizable** en teléfono, con el botón de menú siempre visible y la búsqueda global a un toque.
+   - **Zonas táctiles de 44 px**, campos con el teclado correcto (`inputmode="decimal"` para montos, `type="tel"`, `type="email"`), formularios en una sola columna en móvil y ventanas emergentes que ocupan toda la pantalla en teléfono, con el botón de guardar fijo abajo.
+   - Pantallas de uso diario desde el celular, **en orden de prioridad:** registrar un cobro o un pago con captura del comprobante (cámara), consultar saldos y quién debe, ver y enviar una factura.
+   - Evaluar convertirlo en **app instalable (PWA)**: `manifest`, ícono, pantalla de inicio y consulta sin conexión de lo básico. Solo si no pone en riesgo la seguridad de la sesión.
+4. **Entregable de esta fase:** un cuadro «antes y después» de peso de página, tiempo de carga y puntaje de Lighthouse (rendimiento, accesibilidad, buenas prácticas) por pantalla probada, más las capturas en las tres medidas de pantalla.
+
 #### Fase 3 — Ordenar el código sin cambiar lo que hace
 
 Hacelo en lotes pequeños, **un archivo grande a la vez**, siempre con pruebas que pasen antes y después:
@@ -122,7 +150,7 @@ No implementes el formato del CAEE ni la firma hasta que los protocolos estén p
 
 ### 6. Entregables finales
 
-- `docs/AUDITORIA_PLATAFORMA.md` (Fase 0), `docs/NUEVA_NAVEGACION.md` (Fase 1), `docs/GUIA_DE_DISENO.md` (Fase 2b: reglas de espacios, colores, tablas, formularios y plantillas de pantalla) y `docs/PREPARACION_FACTURA_ELECTRONICA.md` (Fase 5).
+- `docs/AUDITORIA_PLATAFORMA.md` (Fase 0), `docs/NUEVA_NAVEGACION.md` (Fase 1), `docs/GUIA_DE_DISENO.md` (Fases 2b y 2c: reglas de espacios, colores, tablas, formularios y plantillas de pantalla, librerías elegidas con su versión y la meta de velocidad) y `docs/PREPARACION_FACTURA_ELECTRONICA.md` (Fase 5).
 - Menú reorganizado, flujos clave acortados, pantallas simétricas y consistentes, código dividido en piezas, trabas y pantalla de revisión de datos, todo con pruebas.
 - Un resumen mío, en español sencillo, de **qué cambió, qué ganamos y qué queda pendiente**, sin tecnicismos.
 
